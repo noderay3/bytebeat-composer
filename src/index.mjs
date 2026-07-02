@@ -103,6 +103,7 @@ const trackList = new TrackList(radio, track => {
 // MutationObserver and records each `.entry` as the user expands it).
 radio.setUniverseProvider(() => trackList.getKnownTracks());
 
+document.title = 'Bytebeat radio · bbfb2f3';
 globalThis.bytebeat = new class {
 	constructor() {
 		this.audioCtx = null;

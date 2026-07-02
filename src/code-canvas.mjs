@@ -20,21 +20,26 @@ export class CodeCanvas {
 		requestAnimationFrame(() => this._create());
 	}
 
-	_createStripePattern(color) {
-		// Tiny 8×8 diagonal stripe — created once per color, cached
-		const key = color;
-		if (!this._patterns) this._patterns = {};
-		if (this._patterns[key]) return this._patterns[key];
-		const pat = document.createElement('canvas');
-		pat.width = pat.height = 8;
-		const pctx = pat.getContext('2d');
-		pctx.fillStyle = color;
-		pctx.fillRect(0, 0, 8, 8);
-		pctx.fillStyle = 'transparent';
-		pctx.clearRect(0, 0, 4, 4);
-		pctx.clearRect(4, 4, 4, 4);
-		this._patterns[key] = this._ctx.createPattern(pat, 'repeat');
-		return this._patterns[key];
+	_fillStripeRect(ctx, x, y, w, h, color) {
+		// Draw diagonal stripes directly — more reliable than createPattern
+		// with transparent holes, which depends on compositing context.
+		ctx.save();
+		roundRect(ctx, x, y, w, h, 3);
+		ctx.clip();
+		ctx.fillStyle = color;
+		ctx.fillRect(x, y, w, h);
+		// Overdraw diagonal lines in the background color (effectively erasing stripes)
+		ctx.fillStyle = 'rgba(0,0,0,0.35)';
+		const step = 6;
+		for (let i = -h; i < w + h; i += step) {
+			ctx.beginPath();
+			ctx.moveTo(x + i, y);
+			ctx.lineTo(x + i - h, y + h);
+			ctx.lineWidth = 2.5;
+			ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+			ctx.stroke();
+		}
+		ctx.restore();
 	}
 
 	set enabled(v) {
@@ -135,14 +140,10 @@ export class CodeCanvas {
 			if (w <= 0 || h <= 0) continue;
 
 			if (r.render === 'stripe') {
-				// Structural highlight (ternary, short-circuit) — diagonal
-				// stripe fill + thin border, stands out from operator glow
-				const rgba = colorToRGBA(r.color || '#4ec05a', 0.25);
-				const pat = this._createStripePattern(rgba);
-				ctx.fillStyle = pat;
-				roundRect(ctx, x - 1, y, w + 2, h, 3);
-				ctx.fill();
-				ctx.strokeStyle = colorToRGBA(r.color || '#4ec05a', 0.55);
+				// Structural highlight — diagonal stripes + border
+				this._fillStripeRect(ctx, x - 1, y, w + 2, h,
+					colorToRGBA(r.color || '#4ec05a', 0.22));
+				ctx.strokeStyle = colorToRGBA(r.color || '#4ec05a', 0.50);
 				ctx.lineWidth = 1;
 				roundRect(ctx, x - 1, y, w + 2, h, 3);
 				ctx.stroke();
