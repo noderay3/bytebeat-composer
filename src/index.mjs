@@ -11,6 +11,7 @@ import { getCodeFromUrl, getUrlFromCode } from './url.mjs';
 import { Highlighter } from './highlighter.mjs';
 import { LOOP_SAMPLES } from './loop-samples.mjs';
 import { CodeCanvas } from './code-canvas.mjs';
+import { MidiInput } from './midi.mjs';
 
 const editor = new Editor();
 const legend = new Legend();
@@ -21,6 +22,7 @@ const ui = new UI();
 const visualizer = new Visualizer();
 const vibingCat = new VibingCat();
 const highlighter = new Highlighter();
+const midi = new MidiInput();
 let codeCanvas = null;
 // A real, decodable silent WAV used purely to anchor the OS media session
 // (Android notification card, lock-screen widget, Bluetooth AVRCP, macOS
@@ -368,6 +370,16 @@ globalThis.bytebeat = new class {
 				highlighter.bitShift = saved === null ? true : saved === '1';
 			} catch { highlighter.bitShift = true; }
 		})();
+		// MIDI input — start listening + wire transposition callback.
+		(function initMidi() {
+			midi._onChange = () => { if (this.audioWorkletNode) this._syncMidiRatio(); };
+			try {
+				midi.enabled = localStorage.getItem('coderadio.midiEnabled') === '1';
+				midi.transposeMode = localStorage.getItem('coderadio.midiMode') || 'speed';
+				midi.scale = localStorage.getItem('coderadio.midiScale') || 'Chromatic';
+			} catch {}
+			if (midi.enabled) midi.start();
+		}).call(this);
 		// Auto-advance (Continuous Play) settings — persisted to localStorage.
 		(function loadAdvanceSettings() {
 			try { this.continuousPlay = localStorage.getItem('coderadio.continuousPlay') === '1'; }
@@ -628,6 +640,25 @@ globalThis.bytebeat = new class {
 					try { localStorage.setItem('coderadio.hlBitShift', hlShift.checked ? '1' : '0'); } catch(_) {}
 				});
 			}
+			// MIDI input
+			const midiEl = document.getElementById('setting-midi-enabled');
+			if(midiEl) {
+				midiEl.addEventListener('change', async () => {
+					midi.enabled = midiEl.checked;
+					try { localStorage.setItem('coderadio.midiEnabled', midiEl.checked ? '1' : '0'); } catch(_) {}
+					const midiOpts = document.getElementById('coderadio-midi-opts');
+					if(midiOpts) midiOpts.classList.toggle('is-hidden', !midiEl.checked);
+					if (midi.enabled) { await midi.start(); this._syncMidiRatio(); }
+					else { midi.stop(); this._syncMidiRatio(); }
+				});
+			}
+			const midiScale = document.getElementById('setting-midi-scale');
+			if(midiScale) {
+				midiScale.addEventListener('change', () => {
+					midi.scale = midiScale.value;
+					try { localStorage.setItem('coderadio.midiScale', midi.scale); } catch(_) {}
+				});
+			}
 			const minEl = document.getElementById('setting-min-play-sec');
 			if(minEl) {
 				minEl.addEventListener('change', () => {
@@ -676,6 +707,13 @@ globalThis.bytebeat = new class {
 			if(maxEl) maxEl.value = this.maxLoopSec;
 			const evoEl = document.getElementById('setting-evolving-max-sec');
 			if(evoEl) evoEl.value = this.evolvingMaxSec;
+		// MIDI
+		const midiEl = document.getElementById('setting-midi-enabled');
+		if(midiEl) midiEl.checked = midi.enabled;
+		const midiScale = document.getElementById('setting-midi-scale');
+		if(midiScale) midiScale.value = midi.scale;
+		const midiOpts = document.getElementById('coderadio-midi-opts');
+		if(midiOpts) midiOpts.classList.toggle('is-hidden', !midi.enabled);
 		}
 		_toggleSettingsModal(show) {
 			const modal = document.getElementById('coderadio-settings-modal');
@@ -907,6 +945,7 @@ globalThis.bytebeat = new class {
 		editor.setValue(code);
 		highlighter.updateCode(code);
 		this.setSampleRate(ui.controlSampleRate.value = +sampleRate || 8000, false);
+		midi.setReferenceSampleRate(+sampleRate || 8000);
 		this.setSRDivisor(0);
 		const data = {
 			mode,
@@ -1005,6 +1044,7 @@ globalThis.bytebeat = new class {
 			this._updateMediaMetadata();
 			scope.requestAnimationFrame(); // Main call for drawing in the scope
 			this._startAdvanceTimer();
+			if (midi.enabled) midi.start();
 		} else {
 			this._clearAdvanceTimer();
 			editor.clearActiveRanges();
@@ -1290,6 +1330,14 @@ globalThis.bytebeat = new class {
 			this.sendData(data);
 		}
 	}
+		// MIDI transposition — apply current ratio to the audio worklet
+		// without changing the UI-displayed sample rate.
+		_syncMidiRatio() {
+			if (!this.audioWorkletNode) return;
+			const ratio = midi.enabled ? midi.currentRatio : 1;
+			const effectiveRatio = (this.sampleRate * ratio) / this.audioCtx.sampleRate;
+			this.sendData({ sampleRatio: effectiveRatio });
+		}
 	setScale(amount, buttonElem) {
 		if(buttonElem?.getAttribute('disabled')) {
 			return;

@@ -164,6 +164,35 @@
 					</div>
 					<p class="coderadio-num-desc">Cutoff for tracks with no detectable loop (most bytebeats). Default 1&amp;nbsp;hour.</p>
 				</div>
+				<div class="coderadio-setting">
+					<label class="coderadio-switch">
+						<input type="checkbox" id="setting-midi-enabled">
+						<span class="coderadio-switch-slider"></span>
+					</label>
+					<div class="coderadio-setting-text">
+						<p class="coderadio-setting-title">MIDI Input</p>
+						<p class="coderadio-setting-desc">Transpose the currently-playing track with a MIDI keyboard (Web MIDI, Chrome/Edge). Pitch + tempo shift together — like speeding up a record.</p>
+					</div>
+				</div>
+				<div id="coderadio-midi-opts" class="coderadio-advance-opts is-hidden">
+					<div class="coderadio-num-row">
+						<label for="setting-midi-scale">Scale / Mode</label>
+						<select id="setting-midi-scale" class="coderadio-midi-select">
+							<option value="Chromatic">Chromatic</option>
+							<option value="Major">Major</option>
+							<option value="Natural Minor">Natural Minor</option>
+							<option value="Harmonic Minor">Harmonic Minor</option>
+							<option value="Major Pentatonic">Major Pentatonic</option>
+							<option value="Minor Pentatonic">Minor Pentatonic</option>
+							<option value="Blues">Blues</option>
+							<option value="Dorian">Dorian</option>
+							<option value="Phrygian">Phrygian</option>
+							<option value="Lydian">Lydian</option>
+							<option value="Mixolydian">Mixolydian</option>
+						</select>
+					</div>
+					<p class="coderadio-num-desc">MIDI notes are quantized to this scale. C4 = original pitch.</p>
+				</div>
 		</div>
 	</div>
 	<main id="content">

@@ -2898,3 +2898,14 @@ html.cat-active .cm-gutters {
 	line-height: 1.35;
 	padding-left: 2px;
 }
+
+/* MIDI settings select — matches the number-input dark theme. */
+.coderadio-midi-select {
+	padding: 4px 6px;
+	background: #2a2f38;
+	color: #d8e2f0;
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	border-radius: 5px;
+	font-size: 13px;
+	font-family: inherit;
+}
