@@ -76,48 +76,116 @@ function render(fn, N) {
 function findPeriod(bytes, SR, maxWindow) {
   const N = Math.min(maxWindow, bytes.length);
   if (N < 16) return null;
-
-  // Don't early-exit for constant signals — autocorrelation finds p=1
-  // naturally, and early constant detection is fragile for slowly-changing
-  // tracks (e.g. t*(42&t>>10) stays flat for 2048 samples).
-
   const L = Math.min(4096, N >> 3);
-  const O = Math.min(SR, N - 2 * L); // anchor 1s in to skip intros
-  if (N - O - L < 8) return null;
-
-  const buf = Buffer.alloc(N);
-  for (let i = 0; i < N; i++) { const v = bytes[i]; buf[i] = v < 0 ? 0 : v; }
-  const s = buf.toString('latin1');
-  const needle = s.slice(O, O + L);
-
+  // Try the default offset first (fast path). Only probe additional
+  // offsets when O=SR fails — signals like t%f(t) (Arabic beat)
+  // need offset 0 to find their period.
+  const offsets = [SR, SR * 2, 0].filter(o => o + L * 2 < N);
+  const tried = new Set();
   const verify = (p, from) => {
     for (let i = from; i + p < N; i++)
       if (bytes[i] !== bytes[i + p]) return false;
     return true;
   };
-
-  // Find smallest divisor of p that is still a full period
-  const reduce = (p) => {
+  const reduce = (p, anchor) => {
     let best = p;
     for (let d = 1; d * d <= p; d++) {
       if (p % d) continue;
       for (const cand of [d, p / d])
-        if (cand < best && verify(cand, O)) best = cand;
+        if (cand < best && verify(cand, anchor)) best = cand;
     }
     return best;
   };
-
-  let idx = s.indexOf(needle, O + 1);
-  while (idx !== -1) {
-    const p = idx - O;
-    if (verify(p, O)) return reduce(p);
-    idx = s.indexOf(needle, idx + 1);
+  const buf = Buffer.alloc(N);
+  for (let i = 0; i < N; i++) { const v = bytes[i]; buf[i] = v < 0 ? 0 : v; }
+  const s = buf.toString('latin1');
+  for (const O of offsets) {
+    if (tried.has(O)) continue;
+    tried.add(O);
+    if (N - O - L < 8) continue;
+    const needle = s.slice(O, O + L);
+    let idx = s.indexOf(needle, O + 1);
+    while (idx !== -1) {
+      const p = idx - O;
+      if (p > 0 && verify(p, O)) return reduce(p, O);
+      idx = s.indexOf(needle, idx + 1);
+    }
   }
   return null;
 }
 
 // ── Heavy-track guard: stateful / feedback tracks ──
+/// Fuzzy period detection for signals like t%f(t) (Arabic beat) that are
+/// perceptually periodic but have no exact byte-for-byte repeat. Tries O=0
+/// with candidate periods from indexOf, accepting ≥98% match.
+function findPeriodFuzzy(bytes, SR, maxWindow) {
+  const N = Math.min(maxWindow, bytes.length);
+  if (N < 16) return null;
+  const L = Math.min(4096, N >> 3);
+  const O = 0;
+  if (N - O - L < 8) return null;
+  const buf = Buffer.alloc(N);
+  for (let i = 0; i < N; i++) { const v = bytes[i]; buf[i] = v < 0 ? 0 : v; }
+  const s = buf.toString('latin1');
+  const needle = s.slice(O, O + L);
+  let idx = s.indexOf(needle, O + 1);
+  let tries = 0;
+  while (idx !== -1 && tries < 10) {
+    const p = idx - O;
+    if (p > 0) {
+      const checkN = Math.min(N - p, 100000);
+      let mismatches = 0;
+      for (let i = O; i < O + checkN; i++)
+        if (bytes[i] !== bytes[i + p]) mismatches++;
+      const rate = 1 - mismatches / checkN;
+      if (rate >= 0.98) {
+        let best = p;
+        for (let d = 1; d * d <= p; d++) {
+          if (p % d) continue;
+          for (const cand of [d, p / d]) {
+            if (cand >= best) continue;
+            let mm = 0;
+            const cn = Math.min(N - cand, 50000);
+            for (let i = O; i < O + cn; i++)
+              if (bytes[i] !== bytes[i + cand]) mm++;
+            if ((1 - mm / cn) >= 0.98) best = cand;
+          }
+        }
+        return best;
+      }
+    }
+    idx = s.indexOf(needle, idx + 1);
+    tries++;
+  }
+  return null;
+}
+
 const HEAVY = /\bthis\.|\bfor\s*\(|\bwhile\s*\(|\.push\(|\.shift\(|\.unshift\(|\.fill\(|\bArray\b/;
+
+/// Find the point where the signal becomes constant (silence / DC).
+/// Scans backward from the end — if the tail is all the same value
+/// for at least `minTail` samples, returns the sample index where the
+/// constant region begins. Otherwise returns null.
+/// This catches conditional-range formulas that fall through to :0
+/// after their last range check (e.g. "THE HIT OF THE SEASON").
+function findSilenceBoundary(bytes, SR, minTailSec = 0.5) {
+  const N = bytes.length;
+  const minTail = Math.floor(minTailSec * SR);
+  if (N < minTail + 16) return null;
+  const lastVal = bytes[N - 1];
+  if (lastVal < 0) return null;
+  let boundary = N - 1;
+  while (boundary > 0 && bytes[boundary - 1] === lastVal) boundary--;
+  const tailLen = N - boundary;
+  if (tailLen < minTail) return null;
+  if (boundary < 16) return null;
+  let varied = false;
+  for (let i = 0; i < boundary - 1; i++) {
+    if (bytes[i] !== bytes[i + 1]) { varied = true; break; }
+  }
+  if (!varied) return null;
+  return boundary;
+}
 
 function analyze(tr) {
   const mode = tr.mode || 'Bytebeat';
@@ -129,15 +197,40 @@ function analyze(tr) {
   try { fn = buildByteFn(tr.code, mode, SR); fn(0); }
   catch (e) { return { loopSamples: null, note: `compile error: ${e.message.slice(0, 60)}` }; }
 
-  // Up to 60s window — catches loops up to ~60s at 8000 Hz
+  // Phase 1: full-res render for loop detection (0–60s)
   const RENDER_N = Math.min(700000, SR * 60);
   let bytes;
   try { bytes = render(fn, RENDER_N); }
   catch { return { loopSamples: null, note: 'render error' }; }
 
-  const period = findPeriod(bytes, SR, RENDER_N);
-  if (period == null) return { loopSamples: null, note: 'no loop detected within 60s window' };
-  return { loopSamples: period, note: null };
+  let period = findPeriod(bytes, SR, RENDER_N);
+  if (period == null) period = findPeriodFuzzy(bytes, SR, RENDER_N);
+  let silenceEnd = findSilenceBoundary(bytes, SR, 0.5);
+  // Phase 2: if no loop AND no silence in 60s, probe 60–120s at 1/16 sparse
+  if (period == null && silenceEnd == null) {
+    const SPARSE = 16;
+    const extStart = RENDER_N;
+    const extEnd = Math.min(RENDER_N + 480000, SR * 120);
+    const sparseLen = Math.floor((extEnd - extStart) / SPARSE);
+    const sparse = new Int16Array(sparseLen);
+    for (let i = 0; i < sparseLen; i++) {
+      try { sparse[i] = fn(extStart + i * SPARSE); } catch { sparse[i] = -1; }
+    }
+    const lastVal = sparse[sparseLen - 1];
+    if (lastVal >= 0) {
+      let boundary = sparseLen - 1;
+      while (boundary > 0 && sparse[boundary - 1] === lastVal) boundary--;
+      const tailSparse = sparseLen - boundary;
+      if (tailSparse >= Math.floor(0.5 * SR / SPARSE)) {
+        silenceEnd = extStart + boundary * SPARSE;
+      }
+    }
+  }
+    return { loopSamples: silenceEnd, note: 'loop truncated by silence' };
+  }
+  if (period != null) return { loopSamples: period, note: null };
+  if (silenceEnd != null) return { loopSamples: silenceEnd, note: 'ends in silence' };
+  return { loopSamples: null, note: 'no loop detected within 60s window' };
 }
 
 // ── Validate on known formulas first ──
