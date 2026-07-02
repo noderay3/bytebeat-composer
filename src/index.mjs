@@ -102,7 +102,7 @@ const trackList = new TrackList(radio, track => {
 // MutationObserver and records each `.entry` as the user expands it).
 radio.setUniverseProvider(() => trackList.getKnownTracks());
 
-document.title = 'Bytebeat radio · ae80ab1';
+document.title = 'Bytebeat radio · b897b2a';
 globalThis.bytebeat = new class {
 	constructor() {
 		this.audioCtx = null;
@@ -203,7 +203,7 @@ globalThis.bytebeat = new class {
 			case 'control-viz-next': visualizer.nextPreset(); break;
 			case 'control-viz-auto': visualizer.toggleAutoChange(); break;
 			case 'control-cat': vibingCat.toggle(); break;
-			case 'control-piano': this._showPiano(); break;
+			case 'control-piano': if (this._pianoInstance) this._hidePiano(); else this._showPiano(); break;
 			case 'control-help': this._toggleHelpModal(true); break;
 				case 'control-settings': this._toggleSettingsModal(true); break;
 			case 'control-compact': {
@@ -552,24 +552,6 @@ globalThis.bytebeat = new class {
 		this.setupMediaSession();
 		this._setupHelpModal();
 		this._setupSettingsModal();
-		// Piano: show by default, long-press 🎹 to dismiss
-		this._showPiano();
-		const pianoBtn = document.getElementById('control-piano');
-		if (pianoBtn) {
-			let pressTimer;
-			pianoBtn.addEventListener('pointerdown', () => {
-				pressTimer = setTimeout(() => {
-					this._hidePiano();
-					pressTimer = null;
-				}, 600); // 600ms long-press
-			});
-			pianoBtn.addEventListener('pointerup', () => {
-				if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-			});
-			pianoBtn.addEventListener('pointerleave', () => {
-				if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-			});
-		}
 	}
 	// Hook hardware media keys + Control Center / Touch Bar Now Playing.
 	// macOS routes media keys to whichever process owns the active audio
