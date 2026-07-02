@@ -46,19 +46,20 @@ export class CodeCanvas {
 	// ── Internals ─────────────────────────────────────────────────────
 
 	_create() {
-		const dom = this.view.contentDOM;
-		const parent = dom.parentElement;
-		if (!parent) return;
+		// Attach as a sibling of the editor container (not inside scrollDOM)
+		// so we never touch CodeMirror's internal DOM structure.
+		const editorDom = this.view.dom;
+		if (!editorDom || !editorDom.parentElement) return;
 
 		this._canvas = document.createElement('canvas');
 		this._canvas.id = 'coderadio-code-canvas';
 		this._canvas.style.cssText =
-			'position:absolute;top:0;left:0;z-index:1;pointer-events:none;opacity:0.85;';
+			'position:absolute;top:0;left:0;pointer-events:none;opacity:0.85;';
 		this._canvas.setAttribute('aria-hidden', 'true');
-		// Insert inside the editor scroll container, above the content
-		const scroll = this.view.scrollDOM;
-		scroll.style.position = 'relative';
-		scroll.appendChild(this._canvas);
+
+		editorDom.style.position = 'relative';
+		editorDom.insertBefore(this._canvas, editorDom.firstChild);
+
 		this._ctx = this._canvas.getContext('2d');
 		this._syncSize();
 	}
@@ -66,24 +67,18 @@ export class CodeCanvas {
 	_syncSize() {
 		if (!this._canvas || !this._ctx) return;
 		const dpr = window.devicePixelRatio || 1;
-		const content = this.view.contentDOM;
-		const rect = content.getBoundingClientRect();
-		const scrollRect = this.view.scrollDOM.getBoundingClientRect();
+		const dom = this.view.dom;
+		const rect = dom.getBoundingClientRect();
 
-		// Canvas covers the full scrollable area
-		const w = scrollRect.width;
-		const h = scrollRect.height;
+		const w = rect.width;
+		const h = rect.height;
 		this._canvas.style.width = w + 'px';
 		this._canvas.style.height = h + 'px';
 		this._canvas.width = Math.round(w * dpr);
 		this._canvas.height = Math.round(h * dpr);
 		this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-		// Store offset for coordinate translation
-		this._contentLeft = content.offsetLeft;
-		this._contentTop = content.offsetTop;
-		this._scrollLeft = this.view.scrollDOM.scrollLeft;
-		this._scrollTop = this.view.scrollDOM.scrollTop;
+		this._editorRect = rect;
 	}
 
 	_startLoop() {
@@ -97,37 +92,25 @@ export class CodeCanvas {
 
 	_render() {
 		const ctx = this._ctx;
-		if (!ctx) return;
+		if (!ctx || !this._editorRect) return;
 		const cw = this._canvas.width / (window.devicePixelRatio || 1);
 		const ch = this._canvas.height / (window.devicePixelRatio || 1);
-
 		ctx.clearRect(0, 0, cw, ch);
 
-		// Read scroll position each frame
-		const sl = this.view.scrollDOM.scrollLeft;
-		const st = this.view.scrollDOM.scrollTop;
+		const edLeft = this._editorRect.left;
 
 		for (const r of this._ranges) {
-			// Get pixel coords for document positions
 			const start = this.view.coordsAtPos(r.from);
 			const end = this.view.coordsAtPos(r.to);
 			if (!start || !end) continue;
 
-			// Convert viewport-relative coords to canvas-relative
-			const x = start.left - this.view.scrollDOM.getBoundingClientRect().left + sl;
-			const y = start.top - this.view.scrollDOM.getBoundingClientRect().top + st;
+			// coordsAtPos returns viewport-relative; make canvas-relative
+			const x = start.left - edLeft;
+			const y = start.top - this._editorRect.top;
 			const w = end.right - start.left;
+			const h = Math.max(end.bottom - start.top, start.bottom - start.top);
 
-			// Line height from coords
-			const lineH = end.bottom - start.top;
-			// Use bottom of start as line height fallback
-			const h = Math.max(lineH, start.bottom - start.top);
-
-			const color = r.color || '#4ec05a';
-			const alpha = r.alpha != null ? r.alpha : 0.3;
-
-			// Draw a filled rect with rounded corners
-			ctx.fillStyle = colorToRGBA(color, alpha);
+			ctx.fillStyle = colorToRGBA(r.color || '#4ec05a', r.alpha != null ? r.alpha : 0.25);
 			roundRect(ctx, x - 1, y, w + 2, h, 3);
 			ctx.fill();
 		}
