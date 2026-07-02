@@ -10,6 +10,7 @@ import { Visualizer } from './visualizer.mjs';
 import { getCodeFromUrl, getUrlFromCode } from './url.mjs';
 import { Highlighter } from './highlighter.mjs';
 import { LOOP_SAMPLES } from './loop-samples.mjs';
+import { CodeCanvas } from './code-canvas.mjs';
 
 const editor = new Editor();
 const legend = new Legend();
@@ -20,6 +21,7 @@ const ui = new UI();
 const visualizer = new Visualizer();
 const vibingCat = new VibingCat();
 const highlighter = new Highlighter();
+let codeCanvas = null;
 // A real, decodable silent WAV used purely to anchor the OS media session
 // (Android notification card, lock-screen widget, Bluetooth AVRCP, macOS
 // media keys). See setupMediaSession() for why a backing HTMLMediaElement
@@ -312,6 +314,7 @@ globalThis.bytebeat = new class {
 	}
 	initAfterDom() {
 		editor.init();
+		codeCanvas = new CodeCanvas(editor.view);
 		// Expose editor + legend on the global so devtools can poke around
 		// and so callers (e.g. legend "Try" buttons) reach the editor.
 		this.editor = editor;
@@ -1005,6 +1008,7 @@ globalThis.bytebeat = new class {
 		} else {
 			this._clearAdvanceTimer();
 			editor.clearActiveRanges();
+			if (codeCanvas) codeCanvas.tick([], 0);
 			this.lastUpdateTime = 0;
 			this.updateCounter = 0;
 			this.isLagging = false;
@@ -1058,9 +1062,12 @@ globalThis.bytebeat = new class {
 		if(typeof byteSample === 'number') {
 			this.setCounterValue(byteSample);
 			this.setByteSample(byteSample);
-			// Live code highlighting — evaluate branch conditions at current t
+			// Live code highlighting — canvas overlay + editor outlines
 			const ranges = highlighter.tick(byteSample);
-			if (ranges) editor.setActiveRanges(ranges);
+			if (ranges) {
+				if (codeCanvas) codeCanvas.tick(ranges, byteSample);
+				editor.setActiveRanges(ranges);
+			}
 		}
 		if(data.pcm) {
 			this.postCoderadio({ pcm: Array.from(data.pcm) });
