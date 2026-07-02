@@ -92,7 +92,7 @@ export class Highlighter {
 				ranges.push({
 					from: v.from, to: v.to,
 					color: byteToColor(bv),
-					alpha: 0.18 + (bv / 255) * 0.22, // more opaque at higher values
+					alpha: 0.10 + (bv / 255) * 0.12, // subtle tint, doesn't fight outlines
 				});
 			}
 		}

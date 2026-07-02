@@ -51,7 +51,7 @@ export class CodeCanvas {
 		// Sit above editor content, below cursor/selection. pointer-events:none
 		// so all mouse interaction falls through to CodeMirror.
 		this._canvas.style.cssText =
-			'position:absolute;top:0;left:0;z-index:2;pointer-events:none;opacity:0.8;';
+			'position:absolute;top:0;left:0;z-index:1;pointer-events:none;opacity:0.45;';
 		this._canvas.setAttribute('aria-hidden', 'true');
 
 		// Insert as first child of the editor's positioned container
@@ -118,7 +118,7 @@ export class CodeCanvas {
 
 			if (w <= 0 || h <= 0) continue;
 
-			ctx.fillStyle = colorToRGBA(r.color || '#4ec05a', r.alpha != null ? r.alpha : 0.28);
+			ctx.fillStyle = colorToRGBA(r.color || '#4ec05a', r.alpha != null ? r.alpha : 0.20);
 			roundRect(ctx, x - 1, y, w + 2, h, 3);
 			ctx.fill();
 		}
