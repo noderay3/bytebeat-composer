@@ -352,6 +352,13 @@ globalThis.bytebeat = new class {
 		})();
 		// Auto-advance (Continuous Play) settings — persisted to localStorage.
 		(function loadAdvanceSettings() {
+		// Live code highlighting — enabled by default.
+		(function loadHighlightSetting() {
+			try {
+				const saved = localStorage.getItem('coderadio.codeHighlight');
+				highlighter.enabled = saved === null ? true : saved === '1';
+			} catch { highlighter.enabled = true; }
+		})();
 			try { this.continuousPlay = localStorage.getItem('coderadio.continuousPlay') === '1'; }
 			catch { this.continuousPlay = false; }
 			try { this.minPlaySec = parseInt(localStorage.getItem('coderadio.minPlaySec'), 10) || 30; }
@@ -588,6 +595,15 @@ globalThis.bytebeat = new class {
 					else if (!cp.checked) this._clearAdvanceTimer();
 				});
 			}
+			// Live code highlighting toggle
+			const hl = document.getElementById('setting-code-highlight');
+			if(hl) {
+				hl.addEventListener('change', () => {
+					highlighter.enabled = hl.checked;
+					try { localStorage.setItem('coderadio.codeHighlight', hl.checked ? '1' : '0'); } catch(_) {}
+					if (!hl.checked) editor.clearActiveRanges();
+				});
+			}
 			const minEl = document.getElementById('setting-min-play-sec');
 			if(minEl) {
 				minEl.addEventListener('change', () => {
@@ -618,6 +634,9 @@ globalThis.bytebeat = new class {
 			if(otn) otn.checked = this.oneTouchNext;
 			const compact = document.getElementById('setting-compact');
 			if(compact) compact.checked = document.body.classList.contains('compact-mode');
+			// Live code highlighting
+			const hl = document.getElementById('setting-code-highlight');
+			if(hl) hl.checked = highlighter.enabled;
 			// Continuous Play
 			const cp = document.getElementById('setting-continuous-play');
 			if(cp) cp.checked = this.continuousPlay;
