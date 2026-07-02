@@ -102,7 +102,7 @@ const trackList = new TrackList(radio, track => {
 // MutationObserver and records each `.entry` as the user expands it).
 radio.setUniverseProvider(() => trackList.getKnownTracks());
 
-document.title = 'Bytebeat radio · f4f92d7';
+document.title = 'Bytebeat radio · ae80ab1';
 globalThis.bytebeat = new class {
 	constructor() {
 		this.audioCtx = null;
@@ -629,11 +629,23 @@ globalThis.bytebeat = new class {
 			});
 		};
 		buildPiano();
-		// QWERTY typing
+		// Full-keyboard musical typing — 3 octaves across all rows.
+		// Semitone offsets from the piano's base MIDI note.
 		const keyMap = {
+			// Bottom row → lower white keys C–B
 			'KeyZ':0,'KeyX':2,'KeyC':4,'KeyV':5,'KeyB':7,'KeyN':9,'KeyM':11,
-			'KeyQ':12,'KeyW':13,'KeyE':15,'KeyR':17,'KeyT':19,'KeyY':21,'KeyU':23,
-			'Digit2':1,'Digit3':3,'Digit5':6,'Digit6':8,'Digit7':10,'Digit9':13,'Digit0':15,
+			'Comma':12,'Period':14,'Slash':16,
+			// Home row → middle octave (white keys C–B, black keys mixed)
+			'KeyA':12,'KeyW':13,'KeyS':14,'KeyE':15,'KeyD':16,'KeyF':17,
+			'KeyT':18,'KeyG':19,'KeyY':20,'KeyH':21,'KeyU':22,'KeyJ':23,'KeyK':24,
+			'KeyL':26,'Semicolon':28,'Quote':29,
+			// Top row → upper octave
+			'KeyQ':24,'Digit2':25,'KeyW':26,'Digit3':27,'KeyE':28,
+			'KeyR':29,'Digit5':30,'KeyT':31,'Digit6':32,'KeyY':33,
+			'Digit7':34,'KeyU':35,'KeyI':36,'Digit9':37,'KeyO':38,'Digit0':39,'KeyP':40,
+			'BracketLeft':41,'Equal':42,'BracketRight':43,
+			// Number row extras
+			'Digit1':23,'Digit4':29,'Digit8':36,'Minus':41,
 		};
 		const qwertyKeys = new Set(Object.keys(keyMap));
 		this._qwertyDown = new Map();
@@ -641,29 +653,38 @@ globalThis.bytebeat = new class {
 			if (!this._pianoInstance) return;
 			if (qwertyKeys.has(e.code) && !e.repeat) {
 				e.preventDefault();
+				e.stopPropagation();
 				addNote(getBase() + keyMap[e.code]);
 				this._qwertyDown.set(e.code, getBase() + keyMap[e.code]);
 				return;
 			}
-			if (e.code === 'ArrowLeft' || e.code === 'ArrowDown') {
+			// Block any letter/digit from typing into the editor while piano is open
+			if (/^(Key|Digit|Comma|Period|Slash|Semicolon|Quote|Bracket|Minus|Equal)/.test(e.code)) {
 				e.preventDefault();
+				e.stopPropagation();
+				return;
+			}
+			if (e.code === 'ArrowLeft' || e.code === 'ArrowDown') {
+				e.preventDefault(); e.stopPropagation();
 				this._pianoOctave = Math.max(-3, (this._pianoOctave || 0) - 1);
 				buildPiano();
 			}
 			if (e.code === 'ArrowRight' || e.code === 'ArrowUp') {
-				e.preventDefault();
+				e.preventDefault(); e.stopPropagation();
 				this._pianoOctave = Math.min(3, (this._pianoOctave || 0) + 1);
 				buildPiano();
 			}
 		};
 		this._onPianoKeyUp = (e) => {
+			if (!this._pianoInstance) return;
 			if (this._qwertyDown.has(e.code)) {
 				removeNote(this._qwertyDown.get(e.code));
 				this._qwertyDown.delete(e.code);
 			}
 		};
-		document.addEventListener('keydown', this._onPianoKeyDown);
-		document.addEventListener('keyup', this._onPianoKeyUp);
+		// Capture phase — intercept before CodeMirror sees the event
+		document.addEventListener('keydown', this._onPianoKeyDown, true);
+		document.addEventListener('keyup', this._onPianoKeyUp, true);
 	}
 	_hidePiano() {
 		const container = document.getElementById('coderadio-piano');
@@ -671,8 +692,8 @@ globalThis.bytebeat = new class {
 		const btn = document.getElementById('control-piano');
 		if (btn) btn.classList.remove('is-active');
 		if (this._pianoInstance) { this._pianoInstance.destroy(); this._pianoInstance = null; }
-		if (this._onPianoKeyDown) { document.removeEventListener('keydown', this._onPianoKeyDown); this._onPianoKeyDown = null; }
-		if (this._onPianoKeyUp)  { document.removeEventListener('keyup', this._onPianoKeyUp); this._onPianoKeyUp = null; }
+		if (this._onPianoKeyDown) { document.removeEventListener('keydown', this._onPianoKeyDown, true); this._onPianoKeyDown = null; }
+		if (this._onPianoKeyUp)  { document.removeEventListener('keyup', this._onPianoKeyUp, true); this._onPianoKeyUp = null; }
 		midi.setVirtualNotes([]);
 		this._syncMidiRatio();
 	}
