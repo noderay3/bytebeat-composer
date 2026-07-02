@@ -157,6 +157,7 @@ export class Editor {
 				insert: code
 			}
 		});
+		this.view.focus();
 	}
 	setExplorerHighlight(from, to) {
 		if(!this.view) {
