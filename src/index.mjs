@@ -250,6 +250,12 @@ globalThis.bytebeat = new class {
 			switch(elem.id) {
 			case 'control-counter': this.oninputCounter(event); break;
 			case 'control-volume': this.setVolume(false); break;
+				case 'control-zoom': {
+					const size = elem.value + 'pt';
+					document.documentElement.style.setProperty('--font-size', size);
+					try { localStorage.setItem('coderadio.fontSize', size); } catch(_) {}
+					break;
+				}
 			}
 			return;
 		case 'keydown':
@@ -334,6 +340,13 @@ globalThis.bytebeat = new class {
 				on = window.matchMedia('(max-width: 768px)').matches;
 			}
 			document.body.classList.toggle('compact-mode', on);
+		})();
+		// Restore saved code font size + sync the zoom slider.
+		(function applyFontSize() {
+			const saved = localStorage.getItem('coderadio.fontSize');
+			if (saved) document.documentElement.style.setProperty('--font-size', saved);
+			const zoom = document.getElementById('control-zoom');
+			if (zoom && saved) zoom.value = parseFloat(saved);
 		})();
 		// Auto-advance (Continuous Play) settings — persisted to localStorage.
 		(function loadAdvanceSettings() {

@@ -1312,9 +1312,23 @@ button[name="close"] {
 	box-shadow: inset 0 0 12px rgba(202, 202, 202, 0.5);
 }
 
+/* Zoom + Volume slider pair — compact inline controls. */
+.coderadio-sliders {
+	gap: 4px;
+}
+#control-zoom {
+	width: 44px;
+	appearance: none;
+	height: 10px;
+	margin: 10px 0;
+	border-radius: 4px;
+	background: #3a414d;
+	align-self: center;
+	cursor: pointer;
+}
 #control-volume {
-	width: 120px;
-	flex-grow: 1;
+	width: 56px;
+	flex-grow: 0;
 	appearance: none;
 	height: 10px;
 	margin: 10px 0;
@@ -1323,6 +1337,7 @@ button[name="close"] {
 	align-self: center;
 }
 
+#control-zoom::-moz-range-thumb,
 #control-volume::-moz-range-thumb {
 	width: 10px;
 	height: var(--ctrl-size);
@@ -1332,10 +1347,12 @@ button[name="close"] {
 	cursor: pointer;
 }
 
+#control-zoom::-moz-range-thumb:hover,
 #control-volume::-moz-range-thumb:hover {
 	background-image: var(--ctrl-btn-hover-bg);
 }
 
+#control-zoom::-webkit-slider-thumb,
 #control-volume::-webkit-slider-thumb {
 	appearance: none;
 	width: 10px;
@@ -1346,6 +1363,7 @@ button[name="close"] {
 	cursor: pointer;
 }
 
+#control-zoom::-webkit-slider-thumb:hover,
 #control-volume::-webkit-slider-thumb:hover {
 	background-image: var(--ctrl-btn-hover-bg);
 }
