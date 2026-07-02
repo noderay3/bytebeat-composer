@@ -102,7 +102,7 @@ const trackList = new TrackList(radio, track => {
 // MutationObserver and records each `.entry` as the user expands it).
 radio.setUniverseProvider(() => trackList.getKnownTracks());
 
-document.title = 'Bytebeat radio · a352dc7';
+document.title = 'Bytebeat radio · f4f92d7';
 globalThis.bytebeat = new class {
 	constructor() {
 		this.audioCtx = null;
@@ -203,7 +203,7 @@ globalThis.bytebeat = new class {
 			case 'control-viz-next': visualizer.nextPreset(); break;
 			case 'control-viz-auto': visualizer.toggleAutoChange(); break;
 			case 'control-cat': vibingCat.toggle(); break;
-			case 'control-piano': this._togglePiano(); break;
+			case 'control-piano': this._showPiano(); break;
 			case 'control-help': this._toggleHelpModal(true); break;
 				case 'control-settings': this._toggleSettingsModal(true); break;
 			case 'control-compact': {
@@ -552,6 +552,24 @@ globalThis.bytebeat = new class {
 		this.setupMediaSession();
 		this._setupHelpModal();
 		this._setupSettingsModal();
+		// Piano: show by default, long-press 🎹 to dismiss
+		this._showPiano();
+		const pianoBtn = document.getElementById('control-piano');
+		if (pianoBtn) {
+			let pressTimer;
+			pianoBtn.addEventListener('pointerdown', () => {
+				pressTimer = setTimeout(() => {
+					this._hidePiano();
+					pressTimer = null;
+				}, 600); // 600ms long-press
+			});
+			pianoBtn.addEventListener('pointerup', () => {
+				if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+			});
+			pianoBtn.addEventListener('pointerleave', () => {
+				if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+			});
+		}
 	}
 	// Hook hardware media keys + Control Center / Touch Bar Now Playing.
 	// macOS routes media keys to whichever process owns the active audio
@@ -580,22 +598,16 @@ globalThis.bytebeat = new class {
 		if(!modal) return;
 		modal.classList.toggle('is-hidden', !show);
 	}
-	_togglePiano() {
+	_showPiano() {
 		const container = document.getElementById('coderadio-piano');
 		if (!container) return;
-		if (this._pianoInstance) {
-			this._pianoInstance.destroy();
-			this._pianoInstance = null;
-			container.classList.add('is-hidden');
-			if (this._onPianoKeyDown) { document.removeEventListener('keydown', this._onPianoKeyDown); this._onPianoKeyDown = null; }
-			if (this._onPianoKeyUp)  { document.removeEventListener('keyup', this._onPianoKeyUp); this._onPianoKeyUp = null; }
-			midi.setVirtualNotes([]);
-			this._syncMidiRatio();
-			return;
-		}
+		if (this._pianoInstance) return; // already visible
 		this._pianoOctave = this._pianoOctave || 0;
 		const getBase = () => 48 + (this._pianoOctave || 0) * 12;
 		container.classList.remove('is-hidden');
+		// Button active state
+		const btn = document.getElementById('control-piano');
+		if (btn) btn.classList.add('is-active');
 		this._pianoNotes = new Set();
 		const addNote = (note) => {
 			this._pianoNotes.add(note);
@@ -611,14 +623,13 @@ globalThis.bytebeat = new class {
 			if (this._pianoInstance) this._pianoInstance.destroy();
 			const base = getBase();
 			this._pianoInstance = new Piano({
-				container,
-				midiRange: [base, base + 24],
+				container, midiRange: [base, base + 24],
 				onKeyDown: (note) => addNote(note),
 				onKeyUp: (note) => removeNote(note),
 			});
 		};
 		buildPiano();
-		// QWERTY: two rows of white keys + number row for black keys
+		// QWERTY typing
 		const keyMap = {
 			'KeyZ':0,'KeyX':2,'KeyC':4,'KeyV':5,'KeyB':7,'KeyN':9,'KeyM':11,
 			'KeyQ':12,'KeyW':13,'KeyE':15,'KeyR':17,'KeyT':19,'KeyY':21,'KeyU':23,
@@ -630,9 +641,8 @@ globalThis.bytebeat = new class {
 			if (!this._pianoInstance) return;
 			if (qwertyKeys.has(e.code) && !e.repeat) {
 				e.preventDefault();
-				const note = getBase() + keyMap[e.code];
-				this._qwertyDown.set(e.code, note);
-				addNote(note);
+				addNote(getBase() + keyMap[e.code]);
+				this._qwertyDown.set(e.code, getBase() + keyMap[e.code]);
 				return;
 			}
 			if (e.code === 'ArrowLeft' || e.code === 'ArrowDown') {
@@ -647,7 +657,6 @@ globalThis.bytebeat = new class {
 			}
 		};
 		this._onPianoKeyUp = (e) => {
-			if (!this._pianoInstance) return;
 			if (this._qwertyDown.has(e.code)) {
 				removeNote(this._qwertyDown.get(e.code));
 				this._qwertyDown.delete(e.code);
@@ -656,9 +665,17 @@ globalThis.bytebeat = new class {
 		document.addEventListener('keydown', this._onPianoKeyDown);
 		document.addEventListener('keyup', this._onPianoKeyUp);
 	}
-		/// Settings modal (⚙️ button). Wires dismiss-on-click and
-		/// dismiss-on-Escape, guards against duplicate setup, and
-		/// syncs checkbox states to live values + localStorage.
+	_hidePiano() {
+		const container = document.getElementById('coderadio-piano');
+		if (container) container.classList.add('is-hidden');
+		const btn = document.getElementById('control-piano');
+		if (btn) btn.classList.remove('is-active');
+		if (this._pianoInstance) { this._pianoInstance.destroy(); this._pianoInstance = null; }
+		if (this._onPianoKeyDown) { document.removeEventListener('keydown', this._onPianoKeyDown); this._onPianoKeyDown = null; }
+		if (this._onPianoKeyUp)  { document.removeEventListener('keyup', this._onPianoKeyUp); this._onPianoKeyUp = null; }
+		midi.setVirtualNotes([]);
+		this._syncMidiRatio();
+	}
 		_setupSettingsModal() {
 			if(this._settingsModalReady) return;
 			this._settingsModalReady = true;
