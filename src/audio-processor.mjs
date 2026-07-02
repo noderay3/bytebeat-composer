@@ -16,6 +16,7 @@ class audioProcessor extends AudioWorkletProcessor {
 		this.playbackSpeed = 1;
 		this.sampleRate = 8000;
 		this.sampleRatio = 1;
+		this.pitchRatio = 1;   // >1 = pitch up without speed change
 		this.srDivisor = 1;
 		this.pcmBuf = new Float32Array(1024);
 		this.pcmHead = 0;
@@ -78,9 +79,9 @@ class audioProcessor extends AudioWorkletProcessor {
 				const currentSample = Math.floor(byteSample / this.srDivisor) * this.srDivisor;
 				try {
 					if(this.isFuncbeat) {
-						funcValue = this.func(currentSample / this.sampleRate, this.sampleRate);
+						funcValue = this.func(currentSample * this.pitchRatio / this.sampleRate, this.sampleRate);
 					} else {
-						funcValue = this.func(currentSample);
+						funcValue = this.func(currentSample * this.pitchRatio);
 					}
 				} catch(err) {
 					if(this.errorDisplayed) {
@@ -218,6 +219,9 @@ class audioProcessor extends AudioWorkletProcessor {
 		}
 		if(data.sampleRatio !== undefined) {
 			this.setSampleRatio(data.sampleRatio);
+		}
+		if(data.pitchRatio !== undefined) {
+			this.pitchRatio = data.pitchRatio;
 		}
 	}
 	sendData(data) {

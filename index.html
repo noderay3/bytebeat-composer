@@ -6,7 +6,7 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="description" content="Bytebeat player with a collection of many formulas from around the internet">
 	<meta name="author" content="SthephanShi">
-	<title>Bytebeat radio · e0d315d</title>
+	<title>Bytebeat radio · 7dd1f88</title>
 	<link rel="canonical" href="https://dollchan.net/bytebeat/">
 	<link rel="shortcut icon" href="favicon.png">
 	<link rel="stylesheet" type="text/css" href="style.css?version=2025121200">
@@ -202,6 +202,14 @@
 						</select>
 					</div>
 					<p class="coderadio-num-desc">MIDI notes are quantized to this scale. C4 = original pitch.</p>
+					<div class="coderadio-num-row">
+						<label for="setting-midi-mode">Transpose mode</label>
+						<select id="setting-midi-mode" class="coderadio-midi-select">
+							<option value="speed">Pitch + Speed</option>
+							<option value="pitch">Pitch only (keep tempo)</option>
+						</select>
+					</div>
+					<p class="coderadio-num-desc">Pitch + Speed = classic sample-rate shift. Pitch only = DSP time-stretch (experimental, may alias).</p>
 					<p id="coderadio-midi-devices" class="coderadio-num-desc">Loading…</p>
 				</div>
 		</div>

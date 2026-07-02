@@ -102,7 +102,7 @@ const trackList = new TrackList(radio, track => {
 // MutationObserver and records each `.entry` as the user expands it).
 radio.setUniverseProvider(() => trackList.getKnownTracks());
 
-document.title = 'Bytebeat radio · e0d315d';
+document.title = 'Bytebeat radio · 7dd1f88';
 globalThis.bytebeat = new class {
 	constructor() {
 		this.audioCtx = null;
@@ -699,6 +699,14 @@ globalThis.bytebeat = new class {
 					midi.scale = midiScale.value;
 					try { localStorage.setItem('coderadio.midiScale', midi.scale); } catch(_) {}
 				});
+			const midiMode = document.getElementById('setting-midi-mode');
+			if(midiMode) {
+				midiMode.addEventListener('change', () => {
+					midi.transposeMode = midiMode.value;
+					try { localStorage.setItem('coderadio.midiMode', midiMode.value); } catch(_) {}
+					if (midi.enabled) this._syncMidiRatio();
+				});
+			}
 			}
 			const minEl = document.getElementById('setting-min-play-sec');
 			if(minEl) {
@@ -755,6 +763,8 @@ globalThis.bytebeat = new class {
 		if(midiEl) midiEl.checked = midi.enabled;
 		const midiScale = document.getElementById('setting-midi-scale');
 		if(midiScale) midiScale.value = midi.scale;
+		const midiMode = document.getElementById('setting-midi-mode');
+		if(midiMode) midiMode.value = midi.transposeMode;
 		const midiOpts = document.getElementById('coderadio-midi-opts');
 		if(midiOpts) midiOpts.classList.toggle('is-hidden', !midi.enabled);
 		}
@@ -1386,12 +1396,21 @@ globalThis.bytebeat = new class {
 	}
 		// MIDI transposition — apply current ratio to the audio worklet
 		// without changing the UI-displayed sample rate.
-		_syncMidiRatio() {
-			if (!this.audioWorkletNode) return;
-			const ratio = (midi.enabled || midi._virtualNotes.size > 0) ? midi.currentRatio : 1;
-			const effectiveRatio = (this.sampleRate * ratio) / this.audioCtx.sampleRate;
-			this.sendData({ sampleRatio: effectiveRatio });
+	_syncMidiRatio() {
+		if (!this.audioWorkletNode) return;
+		const ratio = (midi.enabled || midi._virtualNotes.size > 0) ? midi.currentRatio : 1;
+		if (midi.transposeMode === 'pitch') {
+			this.sendData({
+				sampleRatio: this.sampleRate / this.audioCtx.sampleRate,
+				pitchRatio: ratio,
+			});
+		} else {
+			this.sendData({
+				sampleRatio: (this.sampleRate * ratio) / this.audioCtx.sampleRate,
+				pitchRatio: 1,
+			});
 		}
+	}
 	setScale(amount, buttonElem) {
 		if(buttonElem?.getAttribute('disabled')) {
 			return;
