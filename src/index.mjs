@@ -253,6 +253,8 @@ globalThis.bytebeat = new class {
 				case 'control-zoom': {
 					const size = elem.value + 'pt';
 					document.documentElement.style.setProperty('--code-font-size', size);
+					// CodeMirror caches line heights — tell it to re-measure.
+					if (editor.view) editor.view.requestMeasure();
 					try { localStorage.setItem('coderadio.codeFontSize', size); } catch(_) {}
 					break;
 				}

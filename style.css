@@ -774,6 +774,10 @@ button[name="close"] {
 .cm-content {
 	caret-color: var(--editor-cursor-color) !important;
 	font-size: var(--code-font-size) !important;
+	line-height: 1.45;
+}
+.cm-line {
+	line-height: inherit;
 }
 
 .cm-editor {
