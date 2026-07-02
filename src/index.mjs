@@ -12,6 +12,7 @@ import { Highlighter } from './highlighter.mjs';
 import { LOOP_SAMPLES } from './loop-samples.mjs';
 import { CodeCanvas } from './code-canvas.mjs';
 import { MidiInput } from './midi.mjs';
+import { Piano } from './piano.mjs';
 
 const editor = new Editor();
 const legend = new Legend();
@@ -22,6 +23,7 @@ const ui = new UI();
 const visualizer = new Visualizer();
 const vibingCat = new VibingCat();
 const highlighter = new Highlighter();
+const piano = new Piano();
 const midi = new MidiInput();
 let codeCanvas = null;
 // A real, decodable silent WAV used purely to anchor the OS media session
@@ -201,6 +203,7 @@ globalThis.bytebeat = new class {
 			case 'control-viz-next': visualizer.nextPreset(); break;
 			case 'control-viz-auto': visualizer.toggleAutoChange(); break;
 			case 'control-cat': vibingCat.toggle(); break;
+			case 'control-piano': piano.toggle(); break;
 			case 'control-help': this._toggleHelpModal(true); break;
 				case 'control-settings': this._toggleSettingsModal(true); break;
 			case 'control-compact': {
@@ -373,6 +376,11 @@ globalThis.bytebeat = new class {
 		// MIDI input — start listening + wire transposition callback.
 		(function initMidi() {
 			midi._onChange = () => { if (this.audioWorkletNode) this._syncMidiRatio(); };
+		// Piano → MIDI pipeline
+		piano.onNoteChange = (notes) => {
+			midi.setVirtualNotes(notes);
+			if (this.audioWorkletNode && this._syncMidiRatio) this._syncMidiRatio();
+		};
 			try {
 				midi.enabled = localStorage.getItem('coderadio.midiEnabled') === '1';
 				midi.transposeMode = localStorage.getItem('coderadio.midiMode') || 'speed';
@@ -1345,7 +1353,7 @@ globalThis.bytebeat = new class {
 		// without changing the UI-displayed sample rate.
 		_syncMidiRatio() {
 			if (!this.audioWorkletNode) return;
-			const ratio = midi.enabled ? midi.currentRatio : 1;
+			const ratio = (midi.enabled || midi._virtualNotes.size > 0) ? midi.currentRatio : 1;
 			const effectiveRatio = (this.sampleRate * ratio) / this.audioCtx.sampleRate;
 			this.sendData({ sampleRatio: effectiveRatio });
 		}

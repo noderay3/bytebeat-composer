@@ -49,6 +49,7 @@ export class MidiInput {
 		this._access = null;
 		this._inputs = [];
 		this._activeNotes = new Set();   // currently-held MIDI note numbers
+		this._virtualNotes = new Set();  // notes from on-screen piano
 		this._referenceSr = 8000;        // set by consumer (the track's sample rate)
 		this._baseSr = 8000;
 		this._ratio = 1.0;
@@ -88,9 +89,14 @@ export class MidiInput {
 		if (this._onChange) this._onChange(1.0, 0);
 	}
 
+	/// Accept notes from the on-screen piano (or any virtual source).
+	/// Merged with real MIDI notes in _recompute().
+	setVirtualNotes(notes) {
+		this._virtualNotes = new Set(notes);
+		this._recompute();
+	}
+
 	/// Called by the audio worklet each buffer to apply the current ratio.
-	/// In 'speed' mode: the worklet multiplies sample rate by ratio.
-	/// In 'pitch' mode: the worklet evaluates f(t × ratio) at normal rate.
 	get currentRatio() { return this._ratio; }
 
 	/// For 'pitch' mode: the worklet needs to call f(t * ratio) instead of f(t).
@@ -138,11 +144,12 @@ export class MidiInput {
 	}
 
 	_recompute() {
-		if (this._activeNotes.size === 0) {
+		const allNotes = new Set([...this._activeNotes, ...this._virtualNotes]);
+		if (allNotes.size === 0) {
 			this._ratio = 1.0;
 		} else {
 			// Use the highest held note as the reference
-			const notes = [...this._activeNotes].sort((a, b) => a - b);
+			const notes = [...allNotes].sort((a, b) => a - b);
 			const note = notes[notes.length - 1];
 			// Base ratio: 2^(semitones/12)
 			let ratio = Math.pow(2, (note - 60) / 12);
