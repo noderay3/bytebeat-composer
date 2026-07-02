@@ -1316,7 +1316,9 @@ button[name="close"] {
 
 /* Zoom + Volume slider pair — fill remaining toolbar space. */
 .coderadio-sliders {
-	gap: 4px;
+	display: flex;
+	align-items: center;
+	gap: 5px;
 	flex-grow: 1;
 }
 #control-zoom {
