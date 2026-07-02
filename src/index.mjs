@@ -8,6 +8,7 @@ import { UI } from './ui.mjs';
 import { VibingCat } from './vibing-cat.mjs';
 import { Visualizer } from './visualizer.mjs';
 import { getCodeFromUrl, getUrlFromCode } from './url.mjs';
+import { LOOP_SAMPLES } from './loop-samples.mjs';
 
 const editor = new Editor();
 const legend = new Legend();
@@ -332,6 +333,18 @@ globalThis.bytebeat = new class {
 			}
 			document.body.classList.toggle('compact-mode', on);
 		})();
+		// Auto-advance (Continuous Play) settings — persisted to localStorage.
+		(function loadAdvanceSettings() {
+			try { this.continuousPlay = localStorage.getItem('coderadio.continuousPlay') === '1'; }
+			catch { this.continuousPlay = false; }
+			try { this.minPlaySec = parseInt(localStorage.getItem('coderadio.minPlaySec'), 10) || 30; }
+			catch { this.minPlaySec = 30; }
+			try { this.maxLoopSec = parseInt(localStorage.getItem('coderadio.maxLoopSec'), 10) || 120; }
+			catch { this.maxLoopSec = 120; }
+			try { this.evolvingMaxSec = parseInt(localStorage.getItem('coderadio.evolvingMaxSec'), 10) || 3600; }
+			catch { this.evolvingMaxSec = 3600; }
+			this._advanceTimer = null;
+		}).call(this);
 		// Auto-load the Classic library on first page open so radio
 		// Next/Prev has tracks immediately. Without this, the universe
 		// stays empty until the user manually expands a library section,
@@ -388,6 +401,7 @@ globalThis.bytebeat = new class {
 		// clicked, either from the player or from a library row).
 		radio.subscribe(ev => {
 			if(ev.type === 'current' || ev.type === 'rating') this._syncNowRating();
+				if(ev.type === 'current' && this.isPlaying) this._startAdvanceTimer();
 		});
 		// Global spacebar → next random visualizer preset, gated on no
 		// editable element being focused. Mirrors the macOS CodeRadio
@@ -433,6 +447,7 @@ globalThis.bytebeat = new class {
 	/// end-to-start since there's no Repeat button). Then load + play.
 	/// dir is +1 (next) or -1 (previous).
 	radioAdvance(dir) {
+		this._clearAdvanceTimer();
 		const track = dir > 0 ? radio.next() : radio.previous();
 		if(!track) return;
 		radioLoadAndPlay(track);
@@ -543,18 +558,101 @@ globalThis.bytebeat = new class {
 					try { localStorage.setItem('coderadio.compact', compact.checked ? '1' : '0'); } catch(_) {}
 				});
 			}
+			// Continuous Play settings
+			const cp = document.getElementById('setting-continuous-play');
+			if(cp) {
+				cp.addEventListener('change', () => {
+					this.continuousPlay = cp.checked;
+					try { localStorage.setItem('coderadio.continuousPlay', cp.checked ? '1' : '0'); } catch(_) {}
+					const advOpts = document.getElementById('coderadio-advance-opts');
+					if(advOpts) advOpts.classList.toggle('is-hidden', !cp.checked);
+					// Restart timer when toggling on while playing
+					if (cp.checked && this.isPlaying) this._startAdvanceTimer();
+					else if (!cp.checked) this._clearAdvanceTimer();
+				});
+			}
+			const minEl = document.getElementById('setting-min-play-sec');
+			if(minEl) {
+				minEl.addEventListener('change', () => {
+					this.minPlaySec = Math.max(5, parseInt(minEl.value, 10) || 30);
+					try { localStorage.setItem('coderadio.minPlaySec', String(this.minPlaySec)); } catch(_) {}
+					if (this.continuousPlay && this.isPlaying) this._startAdvanceTimer();
+				});
+			}
+			const maxEl = document.getElementById('setting-max-loop-sec');
+			if(maxEl) {
+				maxEl.addEventListener('change', () => {
+					this.maxLoopSec = Math.max(10, parseInt(maxEl.value, 10) || 120);
+					try { localStorage.setItem('coderadio.maxLoopSec', String(this.maxLoopSec)); } catch(_) {}
+					if (this.continuousPlay && this.isPlaying) this._startAdvanceTimer();
+				});
+			}
+			const evoEl = document.getElementById('setting-evolving-max-sec');
+			if(evoEl) {
+				evoEl.addEventListener('change', () => {
+					this.evolvingMaxSec = Math.max(30, parseInt(evoEl.value, 10) || 3600);
+					try { localStorage.setItem('coderadio.evolvingMaxSec', String(this.evolvingMaxSec)); } catch(_) {}
+					if (this.continuousPlay && this.isPlaying) this._startAdvanceTimer();
+				});
+			}
 		}
 		_syncSettingsModal() {
 			const otn = document.getElementById('setting-one-touch-next');
 			if(otn) otn.checked = this.oneTouchNext;
 			const compact = document.getElementById('setting-compact');
 			if(compact) compact.checked = document.body.classList.contains('compact-mode');
+			// Continuous Play
+			const cp = document.getElementById('setting-continuous-play');
+			if(cp) cp.checked = this.continuousPlay;
+			const advOpts = document.getElementById('coderadio-advance-opts');
+			if(advOpts) advOpts.classList.toggle('is-hidden', !this.continuousPlay);
+			const minEl = document.getElementById('setting-min-play-sec');
+			if(minEl) minEl.value = this.minPlaySec;
+			const maxEl = document.getElementById('setting-max-loop-sec');
+			if(maxEl) maxEl.value = this.maxLoopSec;
+			const evoEl = document.getElementById('setting-evolving-max-sec');
+			if(evoEl) evoEl.value = this.evolvingMaxSec;
 		}
 		_toggleSettingsModal(show) {
 			const modal = document.getElementById('coderadio-settings-modal');
 			if(!modal) return;
 			if(show) this._syncSettingsModal();
 			modal.classList.toggle('is-hidden', !show);
+		}
+		/// Continuous Play — compute play duration from loopSamples + settings,
+		/// then set a timer that auto-advances to the next track.
+		_computePlayDuration(track) {
+			if (!track) return this.evolvingMaxSec * 1000;
+			const sr = track.sampleRate || 8000;
+			const key = track.hash || track.code;
+			const loopSamples = LOOP_SAMPLES[key];
+			if (loopSamples != null && loopSamples > 0) {
+				const loopSec = loopSamples / sr;
+				if (loopSec >= this.maxLoopSec) {
+					// Single loop exceeds max — play once, advance after full loop
+					return loopSec * 1000;
+				}
+				// Loop until minimum play time is met
+				const loops = Math.ceil(this.minPlaySec / loopSec);
+				return loops * loopSec * 1000;
+			}
+			// No loop detected — evolving track, cap at limit
+			return this.evolvingMaxSec * 1000;
+		}
+		_startAdvanceTimer() {
+			this._clearAdvanceTimer();
+			if (!this.continuousPlay) return;
+			const ms = this._computePlayDuration(radio.currentTrack);
+			this._advanceTimer = setTimeout(() => {
+				this._advanceTimer = null;
+				this.radioAdvance(1);
+			}, ms);
+		}
+		_clearAdvanceTimer() {
+			if (this._advanceTimer != null) {
+				clearTimeout(this._advanceTimer);
+				this._advanceTimer = null;
+			}
 		}
 	setupMediaSession() {
 		if(!('mediaSession' in navigator)) {
@@ -841,7 +939,9 @@ globalThis.bytebeat = new class {
 			// then-inactive session.
 			this._updateMediaMetadata();
 			scope.requestAnimationFrame(); // Main call for drawing in the scope
+			this._startAdvanceTimer();
 		} else {
+			this._clearAdvanceTimer();
 			this.lastUpdateTime = 0;
 			this.updateCounter = 0;
 			this.isLagging = false;

@@ -104,6 +104,36 @@
 					<p class="coderadio-setting-desc">Hide the composer's editor and controls, leaving just the radio toolbar and visualizer. Same as the 🎛 button.</p>
 				</div>
 			</div>
+				<div class="coderadio-setting">
+					<label class="coderadio-switch">
+						<input type="checkbox" id="setting-continuous-play">
+						<span class="coderadio-switch-slider"></span>
+					</label>
+					<div class="coderadio-setting-text">
+						<p class="coderadio-setting-title">Continuous Play</p>
+						<p class="coderadio-setting-desc">Auto-advance to the next track. Looping tracks repeat until the minimum is reached; evolving tracks cut off at their limit.</p>
+					</div>
+				</div>
+				<div id="coderadio-advance-opts" class="coderadio-advance-opts is-hidden">
+					<div class="coderadio-num-row">
+						<label for="setting-min-play-sec">Minimum play time</label>
+						<input type="number" id="setting-min-play-sec" min="5" max="600" step="5" value="30">
+						<span class="coderadio-num-unit">sec</span>
+					</div>
+					<p class="coderadio-num-desc">Loop tracks shorter than this until the minimum is reached.</p>
+					<div class="coderadio-num-row">
+						<label for="setting-max-loop-sec">Maximum single loop</label>
+						<input type="number" id="setting-max-loop-sec" min="10" max="3600" step="10" value="120">
+						<span class="coderadio-num-unit">sec</span>
+					</div>
+					<p class="coderadio-num-desc">If a track's loop exceeds this, play once and advance.</p>
+					<div class="coderadio-num-row">
+						<label for="setting-evolving-max-sec">Evolving track limit</label>
+						<input type="number" id="setting-evolving-max-sec" min="30" max="86400" step="60" value="3600">
+						<span class="coderadio-num-unit">sec</span>
+					</div>
+					<p class="coderadio-num-desc">Cutoff for tracks with no detectable loop (most bytebeats). Default 1&amp;nbsp;hour.</p>
+				</div>
 		</div>
 	</div>
 	<main id="content">

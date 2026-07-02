@@ -2805,3 +2805,52 @@ html.cat-active .cm-gutters {
 }
 
 
+
+/* Continuous Play number inputs (⚙️ settings modal). Compact dark-themed
+   rows of label + input + unit under the Continuous Play toggle. */
+.coderadio-advance-opts {
+	margin-top: 6px;
+}
+.coderadio-advance-opts.is-hidden {
+	display: none;
+}
+.coderadio-num-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 10px 0 0;
+	font-size: 13px;
+	color: #c4cdd8;
+}
+.coderadio-num-row label {
+	flex: 1;
+	min-width: 0;
+}
+.coderadio-num-row input[type="number"] {
+	width: 72px;
+	padding: 4px 6px;
+	background: #2a2f38;
+	color: #d8e2f0;
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	border-radius: 5px;
+	font-size: 13px;
+	font-family: inherit;
+	text-align: right;
+	-moz-appearance: textfield;
+}
+.coderadio-num-row input[type="number"]::-webkit-inner-spin-button,
+.coderadio-num-row input[type="number"]::-webkit-outer-spin-button {
+	opacity: 1;
+}
+.coderadio-num-unit {
+	color: #888c95;
+	font-size: 12px;
+	min-width: 22px;
+}
+.coderadio-num-desc {
+	margin: 2px 0 0;
+	color: #888c95;
+	font-size: 11px;
+	line-height: 1.35;
+	padding-left: 2px;
+}
