@@ -12,7 +12,7 @@ import { Highlighter } from './highlighter.mjs';
 import { LOOP_SAMPLES } from './loop-samples.mjs';
 import { CodeCanvas } from './code-canvas.mjs';
 import { MidiInput } from './midi.mjs';
-import { Piano } from './piano.mjs';
+import Piano from 'clayton-piano';
 
 const editor = new Editor();
 const legend = new Legend();
@@ -23,7 +23,6 @@ const ui = new UI();
 const visualizer = new Visualizer();
 const vibingCat = new VibingCat();
 const highlighter = new Highlighter();
-const piano = new Piano();
 const midi = new MidiInput();
 let codeCanvas = null;
 // A real, decodable silent WAV used purely to anchor the OS media session
@@ -103,7 +102,7 @@ const trackList = new TrackList(radio, track => {
 // MutationObserver and records each `.entry` as the user expands it).
 radio.setUniverseProvider(() => trackList.getKnownTracks());
 
-document.title = 'Bytebeat radio · bbfb2f3';
+document.title = 'Bytebeat radio · 246218b';
 globalThis.bytebeat = new class {
 	constructor() {
 		this.audioCtx = null;
@@ -204,7 +203,7 @@ globalThis.bytebeat = new class {
 			case 'control-viz-next': visualizer.nextPreset(); break;
 			case 'control-viz-auto': visualizer.toggleAutoChange(); break;
 			case 'control-cat': vibingCat.toggle(); break;
-			case 'control-piano': piano.toggle(); break;
+			case 'control-piano': this._togglePiano(); break;
 			case 'control-help': this._toggleHelpModal(true); break;
 				case 'control-settings': this._toggleSettingsModal(true); break;
 			case 'control-compact': {
@@ -382,10 +381,6 @@ globalThis.bytebeat = new class {
 		(function initMidi() {
 			midi._onChange = () => { if (this.audioWorkletNode) this._syncMidiRatio(); };
 		// Piano → MIDI pipeline
-		piano.onNoteChange = (notes) => {
-			midi.setVirtualNotes(notes);
-			if (this.audioWorkletNode && this._syncMidiRatio) this._syncMidiRatio();
-		};
 			try {
 				midi.enabled = localStorage.getItem('coderadio.midiEnabled') === '1';
 				midi.transposeMode = localStorage.getItem('coderadio.midiMode') || 'speed';
@@ -584,6 +579,32 @@ globalThis.bytebeat = new class {
 		const modal = document.getElementById('coderadio-help-modal');
 		if(!modal) return;
 		modal.classList.toggle('is-hidden', !show);
+	}
+	_togglePiano() {
+		const container = document.getElementById('coderadio-piano');
+		if (!container) return;
+		if (this._pianoInstance) {
+			this._pianoInstance.destroy();
+			this._pianoInstance = null;
+			container.classList.add('is-hidden');
+			midi.setVirtualNotes([]);
+			this._syncMidiRatio();
+		} else {
+			container.classList.remove('is-hidden');
+			this._pianoInstance = new Piano({
+				container,
+				midiRange: [48, 72], // C3–C5
+				onKeyDown: (note) => {
+					midi.setVirtualNotes([...new Set([...midi._virtualNotes, note])]);
+					if (this.audioWorkletNode) this._syncMidiRatio();
+				},
+				onKeyUp: (note) => {
+					const notes = [...midi._virtualNotes].filter(n => n !== note);
+					midi.setVirtualNotes([...notes]);
+					if (this.audioWorkletNode) this._syncMidiRatio();
+				},
+			});
+		}
 	}
 		/// Settings modal (⚙️ button). Wires dismiss-on-click and
 		/// dismiss-on-Escape, guards against duplicate setup, and

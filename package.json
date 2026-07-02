@@ -34,6 +34,7 @@
 		"@lezer/highlight": "^1.2.1",
 		"butterchurn": "^2.6.7",
 		"butterchurn-presets": "^2.4.7",
+		"clayton-piano": "^0.1.6",
 		"pako": "^2.1.0"
 	}
 }

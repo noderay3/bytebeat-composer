@@ -2911,50 +2911,11 @@ html.cat-active .cm-gutters {
 }
 
 /* On-screen piano keyboard — slides up from bottom of editor. */
-.coderadio-piano {
-	position: relative;
-	height: 80px;
+
+/* Piano container — clayton-piano renders inside this. */
+#coderadio-piano {
+	height: 90px;
 	background: #1a1d24;
 	border-top: 1px solid rgba(255,255,255,0.08);
-	display: flex;
-	touch-action: none;
-	user-select: none;
-	-webkit-user-select: none;
 }
-.coderadio-piano.is-hidden { display: none; }
-.coderadio-key {
-	position: relative;
-	cursor: pointer;
-	transition: background 80ms ease;
-}
-.coderadio-key-white {
-	flex: 1;
-	background: #e8e8e8;
-	border: 1px solid #555;
-	border-radius: 0 0 4px 4px;
-	min-width: 0;
-}
-.coderadio-key-white.is-active { background: #6fb0ff; }
-.coderadio-key-white:active { background: #6fb0ff; }
-.coderadio-key-label {
-	position: absolute;
-	bottom: 4px;
-	left: 0; right: 0;
-	text-align: center;
-	font-size: 9px;
-	color: #666;
-	pointer-events: none;
-}
-.coderadio-key-black {
-	position: absolute;
-	width: 6%;
-	height: 55%;
-	background: #222;
-	border: 1px solid #000;
-	border-radius: 0 0 3px 3px;
-	z-index: 1;
-	margin-left: -3%;
-}
-.coderadio-key-black.is-active { background: #4a80d0; }
-.coderadio-key-black:active { background: #4a80d0; }
-.coderadio-piano-btn.is-active { background: rgba(255,255,255,0.12); }
+#coderadio-piano.is-hidden { display: none; }
