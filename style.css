@@ -2913,15 +2913,18 @@ html.cat-active .cm-gutters {
 
 /* On-screen piano keyboard — slides up from bottom of editor. */
 
-/* Piano — overlays bottom ~1/4 of the code editor. */
+/* Piano — overlays bottom of the code editor. */
 #coderadio-piano {
 	position: absolute;
 	bottom: 0; left: 0; right: 0;
-	height: 25%;
-	min-height: 70px;
+	height: 80px;
 	z-index: 10;
 	background: #1a1d24;
 	border-top: 1px solid rgba(255,255,255,0.12);
 	box-shadow: 0 -4px 16px rgba(0,0,0,0.5);
 }
 #coderadio-piano.is-hidden { display: none; }
+/* Override clayton-piano's full-viewport assumption */
+#coderadio-piano .c-piano-container {
+	height: 80px;
+}
