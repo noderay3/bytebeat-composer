@@ -8,6 +8,7 @@ import { UI } from './ui.mjs';
 import { VibingCat } from './vibing-cat.mjs';
 import { Visualizer } from './visualizer.mjs';
 import { getCodeFromUrl, getUrlFromCode } from './url.mjs';
+import { Highlighter } from './highlighter.mjs';
 import { LOOP_SAMPLES } from './loop-samples.mjs';
 
 const editor = new Editor();
@@ -18,6 +19,7 @@ const scope = new Scope();
 const ui = new UI();
 const visualizer = new Visualizer();
 const vibingCat = new VibingCat();
+const highlighter = new Highlighter();
 // A real, decodable silent WAV used purely to anchor the OS media session
 // (Android notification card, lock-screen widget, Bluetooth AVRCP, macOS
 // media keys). See setupMediaSession() for why a backing HTMLMediaElement
@@ -841,6 +843,7 @@ globalThis.bytebeat = new class {
 	loadCode({ code, sampleRate, mode, drawMode, scale }, isPlay = true) {
 		this.mode = ui.controlPlaybackMode.value = mode = mode || 'Bytebeat';
 		editor.setValue(code);
+		highlighter.updateCode(code);
 		this.setSampleRate(ui.controlSampleRate.value = +sampleRate || 8000, false);
 		this.setSRDivisor(0);
 		const data = {
@@ -942,6 +945,7 @@ globalThis.bytebeat = new class {
 			this._startAdvanceTimer();
 		} else {
 			this._clearAdvanceTimer();
+			editor.clearActiveRanges();
 			this.lastUpdateTime = 0;
 			this.updateCounter = 0;
 			this.isLagging = false;
@@ -995,6 +999,9 @@ globalThis.bytebeat = new class {
 		if(typeof byteSample === 'number') {
 			this.setCounterValue(byteSample);
 			this.setByteSample(byteSample);
+			// Live code highlighting — evaluate branch conditions at current t
+			const ranges = highlighter.tick(byteSample);
+			if (ranges) editor.setActiveRanges(ranges);
 		}
 		if(data.pcm) {
 			this.postCoderadio({ pcm: Array.from(data.pcm) });

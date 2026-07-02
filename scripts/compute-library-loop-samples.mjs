@@ -9,6 +9,8 @@ import { gunzipSync } from 'node:zlib';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readdirSync } from 'node:fs';
+import { Explorer } from '../src/explorer.mjs';
+import { computeMaxBit, hasMathOrState } from '../src/period-analysis.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const LIB_DIR = join(__dirname, '..', 'data', 'library');
@@ -237,6 +239,22 @@ function analyze(tr) {
   }
   if (period != null) return { loopSamples: period, note: null };
   if (silenceEnd != null) return { loopSamples: silenceEnd, note: 'ends in silence' };
+  // 5) Structural fallback: compute max t-bit from the AST for pure bitwise
+  //    bytebeats (period = 2^(maxBit+1)). Catches tracks like Arabic beat
+  //    where t%f(t) prevents exact byte-level periodicity.
+  try {
+    const ex = new Explorer();
+    const tree = ex.parse(tr.code);
+    if (tree && !hasMathOrState(tree)) {
+      const maxBit = computeMaxBit(tree);
+      if (maxBit >= 0 && maxBit < 31) {
+        const structPeriod = Math.pow(2, maxBit + 1);
+        if (structPeriod / SR < 3600) {
+          return { loopSamples: Math.floor(structPeriod), note: `structural max-bit ${maxBit}` };
+        }
+      }
+    }
+  } catch (_) { /* Explorer parse failed — leave as null */ }
   return { loopSamples: null, note: 'no loop detected within 60s window' };
 }
 
