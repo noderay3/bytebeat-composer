@@ -1318,30 +1318,28 @@ button[name="close"] {
 .coderadio-sliders {
 	display: flex;
 	align-items: center;
-	gap: 5px;
+	gap: 3px;
 	flex-grow: 1;
 }
-#control-zoom {
+.coderadio-slider-label {
+	font-size: 11px;
+	line-height: 1;
+	color: #7d8799;
+	flex: 0 0 auto;
+	user-select: none;
+}
+#control-zoom,
+#control-volume {
 	flex: 1;
-	min-width: 44px;
+	min-width: 36px;
 	appearance: none;
 	height: 10px;
-	margin: 10px 0;
 	border-radius: 4px;
-	background: #3a414d;
 	align-self: center;
 	cursor: pointer;
 }
-#control-volume {
-	flex: 1;
-	min-width: 44px;
-	appearance: none;
-	height: 10px;
-	margin: 10px 0;
-	border-radius: 4px;
-	background-color: var(--volume-bg);
-	align-self: center;
-}
+#control-zoom { background: #3a414d; }
+#control-volume { background-color: var(--volume-bg); }
 
 #control-zoom::-moz-range-thumb,
 #control-volume::-moz-range-thumb {
