@@ -46,6 +46,7 @@ html[data-theme-type="light"] {
 	--entry-bg: #191c22;
 	--focus-outline-color: #614fdb;
 	--font-size: 10.5pt;
+		--code-font-size: var(--font-size);
 	--lib-content-border: #444;
 	--lib-header-bg: linear-gradient(#202c46, #0b0d17);
 	--lib-header-hover-bg: linear-gradient(#32426c, #151b2b);
@@ -772,6 +773,7 @@ button[name="close"] {
 
 .cm-content {
 	caret-color: var(--editor-cursor-color) !important;
+	font-size: var(--code-font-size) !important;
 }
 
 .cm-editor {
@@ -1312,12 +1314,14 @@ button[name="close"] {
 	box-shadow: inset 0 0 12px rgba(202, 202, 202, 0.5);
 }
 
-/* Zoom + Volume slider pair — compact inline controls. */
+/* Zoom + Volume slider pair — fill remaining toolbar space. */
 .coderadio-sliders {
 	gap: 4px;
+	flex-grow: 1;
 }
 #control-zoom {
-	width: 44px;
+	flex: 1;
+	min-width: 44px;
 	appearance: none;
 	height: 10px;
 	margin: 10px 0;
@@ -1327,8 +1331,8 @@ button[name="close"] {
 	cursor: pointer;
 }
 #control-volume {
-	width: 56px;
-	flex-grow: 0;
+	flex: 1;
+	min-width: 44px;
 	appearance: none;
 	height: 10px;
 	margin: 10px 0;

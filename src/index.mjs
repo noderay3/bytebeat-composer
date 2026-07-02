@@ -252,8 +252,8 @@ globalThis.bytebeat = new class {
 			case 'control-volume': this.setVolume(false); break;
 				case 'control-zoom': {
 					const size = elem.value + 'pt';
-					document.documentElement.style.setProperty('--font-size', size);
-					try { localStorage.setItem('coderadio.fontSize', size); } catch(_) {}
+					document.documentElement.style.setProperty('--code-font-size', size);
+					try { localStorage.setItem('coderadio.codeFontSize', size); } catch(_) {}
 					break;
 				}
 			}
@@ -343,8 +343,8 @@ globalThis.bytebeat = new class {
 		})();
 		// Restore saved code font size + sync the zoom slider.
 		(function applyFontSize() {
-			const saved = localStorage.getItem('coderadio.fontSize');
-			if (saved) document.documentElement.style.setProperty('--font-size', saved);
+			const saved = localStorage.getItem('coderadio.codeFontSize');
+			if (saved) document.documentElement.style.setProperty('--code-font-size', saved);
 			const zoom = document.getElementById('control-zoom');
 			if (zoom && saved) zoom.value = parseFloat(saved);
 		})();
