@@ -100,8 +100,20 @@ export class Visualizer {
 		try { localStorage.setItem(STORAGE_ENABLED, this.enabled ? '1' : '0'); }
 		catch(_) {}
 		this._syncToggleButton();
-		if(this.enabled) this._setup();
-		else this._teardown();
+		if(this.enabled) {
+			this._setup();
+			// Auto-enable preset cycling when the viz is first turned on.
+			// Otherwise the user sees one random preset and might not
+			// realize auto-cycling exists. They can turn it off later.
+			if(!this.autoChangeEnabled) {
+				this.autoChangeEnabled = true;
+				try { localStorage.setItem(STORAGE_AUTO, '1'); } catch(_) {}
+				this._syncAutoChangeButton();
+				if(this.audioContext && this.audioNode) this._initBeatDetect();
+			}
+		} else {
+			this._teardown();
+		}
 	}
 
 	toggleAutoChange() {

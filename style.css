@@ -2491,6 +2491,24 @@ html.viz-active .coderadio-track:not(.coderadio-current) {
 	border-color: #ffd28a;
 }
 
+/* Loop-duration badge on library entries. */
+.coderadio-duration {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 1px 5px;
+	border-radius: 3px;
+	font-size: 10px;
+	line-height: 1.4;
+	color: #888c95;
+	background: rgba(255, 255, 255, 0.04);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+	vertical-align: middle;
+	white-space: nowrap;
+}
+.coderadio-duration-evolving {
+	color: #6fb0ff;
+}
+
 /* Player-area rating group — acts on the currently-playing track. */
 .coderadio-now-rating .control-button {
 	min-width: 28px;
