@@ -1,40 +1,35 @@
 // Live code highlighter — mirrors Strudel's active-code pattern for bytebeat.
-// Uses the Explorer's Lezer parser to find branch points (ternaries) in the
-// current expression, then at each tick evaluates which branch is active and
-// returns source ranges for the editor's activeRangesField to paint.
+// Parses the expression with Lezer (JavaScript CST) to find branch points
+// (ternaries), then at each tick evaluates which branch is active and returns
+// source ranges for the editor's activeRangesField to paint.
 //
 // Wire: call updateCode(src) on editor change, tick(t) from the play loop.
 
-import { Explorer } from './explorer.mjs';
-import { serialize } from './serializer.mjs';
+import { javascriptLanguage } from '@codemirror/lang-javascript';
 
 export class Highlighter {
 	constructor() {
-		this.explorer = new Explorer();
 		this.branches = [];    // {condCode, trueFrom, trueTo, falseFrom, falseTo}
-		this._evalFn = null;   // (t) => bitmask of active branch indices
+		this._evalFn = null;
 		this._lastMask = -1;
-		this._params = null;
 	}
 
 	/// Parse `code` and collect every ternary branch point. Called on editor
-	/// change (debounced). Returns true if any branch points were found.
+	/// change. Returns true if any branch points were found.
 	updateCode(code) {
 		this.branches = [];
 		this._evalFn = null;
-		this._params = null;
 		if (!code || code.length < 3) return false;
 
-		let tree;
-		try { tree = this.explorer.parse(code); }
-		catch (_) { return false; }
-		if (!tree || !tree.children) return false;
+		let topNode;
+		try {
+			const tree = javascriptLanguage.parser.parse(code);
+			topNode = tree.topNode;
+		} catch (_) { return false; }
 
-		this._collect(tree);
+		this._collectCST(topNode, code);
 		if (this.branches.length === 0) return false;
 
-		// Build a single eval function that tests all conditions at once.
-		// Returns a bitmask: bit i = 1 → branch i's true side is active.
 		this._buildEvalFn();
 		return true;
 	}
@@ -66,58 +61,47 @@ export class Highlighter {
 
 	// ── Internals ─────────────────────────────────────────────────────
 
-	_collect(node) {
-		if (!node) return;
-		if (node.kind === 'ConditionalExpression' && node.children
-			&& node.children.length === 3) {
-			const [cond, trueBr, falseBr] = node.children;
-			const condCode = this._serializeSafe(cond);
-			if (condCode) {
-				this.branches.push({
-					condCode,
-					trueFrom:  this._leftmost(trueBr),
-					trueTo:    this._rightmost(trueBr),
-					falseFrom: this._leftmost(falseBr),
-					falseTo:   this._rightmost(falseBr),
-				});
+	/// Walk the Lezer CST to find ConditionalExpression nodes.
+	/// Lezer preserves accurate from/to positions on every node.
+	_collectCST(node, code) {
+		// Lezer's ConditionalExpression has children:
+		//   <test> "?" <consequent> ":" <alternate>
+		if (node.name === 'ConditionalExpression') {
+			// Lezer marks ? and : as LogicOp — filter by text content.
+			// ConditionalExpression children are: <test> "?" <consequent> ":" <alternate>
+			const exprs = [];
+			for (let c = node.firstChild; c; c = c.nextSibling) {
+				const txt = code.slice(c.from, c.to);
+				if (txt === '?' || txt === ':') continue;
+				exprs.push(c);
+			}
+			if (exprs.length >= 3) {
+				const condNode  = exprs[0];
+				const trueNode  = exprs[1];
+				const falseNode = exprs[2];
+				const condCode = code.slice(condNode.from, condNode.to);
+				if (condCode) {
+					this.branches.push({
+						condCode,
+						trueFrom:  trueNode.from,
+						trueTo:    trueNode.to,
+						falseFrom: falseNode.from,
+						falseTo:   falseNode.to,
+					});
+				}
 			}
 		}
-		if (node.children) {
-			for (const child of node.children) this._collect(child);
+		// Recurse into children
+		for (let c = node.firstChild; c; c = c.nextSibling) {
+			this._collectCST(c, code);
 		}
-	}
-
-	/// Walk down to the leftmost leaf to get the real start offset.
-	_leftmost(node) {
-		while (node && node.children && node.children.length) {
-			// Skip transparent wrapper nodes
-			const first = node.children[0];
-			if (first && first._from != null) return first._from;
-			node = first;
-		}
-		return node ? node._from : 0;
-	}
-
-	/// Walk down to the rightmost leaf for the real end offset.
-	_rightmost(node) {
-		while (node && node.children && node.children.length) {
-			const last = node.children[node.children.length - 1];
-			if (last && last._to != null) return last._to;
-			node = last;
-		}
-		return node ? node._to : 0;
-	}
-
-	_serializeSafe(node) {
-		try { return serialize(node); }
-		catch (_) { return null; }
 	}
 
 	_buildEvalFn() {
 		const params = Object.getOwnPropertyNames(Math);
 		const values = params.map(k => Math[k]);
-		params.push('int');
-		values.push(Math.floor);
+		params.push('int', 'window');
+		values.push(Math.floor, globalThis);
 
 		// Build: return ((cond0) ? 1 : 0) | ((cond1) ? 2 : 0) | ...
 		const parts = this.branches.map((b, i) =>
@@ -127,8 +111,6 @@ export class Highlighter {
 		try {
 			this._evalFn = new Function(...params, 't', body)
 				.bind(globalThis, ...values);
-			// Pre-build params for tick() efficiency
-			this._params = { params, values };
 		} catch (_) {
 			this._evalFn = null;
 		}
