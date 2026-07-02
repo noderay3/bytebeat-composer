@@ -648,8 +648,8 @@ globalThis.bytebeat = new class {
 					try { localStorage.setItem('coderadio.midiEnabled', midiEl.checked ? '1' : '0'); } catch(_) {}
 					const midiOpts = document.getElementById('coderadio-midi-opts');
 					if(midiOpts) midiOpts.classList.toggle('is-hidden', !midiEl.checked);
-					if (midi.enabled) { await midi.start(); this._syncMidiRatio(); }
-					else { midi.stop(); this._syncMidiRatio(); }
+					if (midi.enabled) { await midi.start(); this._syncMidiRatio(); this._refreshMidiDevices(); }
+					else { midi.stop(); this._syncMidiRatio(); this._refreshMidiDevices(); }
 				});
 			}
 			const midiScale = document.getElementById('setting-midi-scale');
@@ -718,9 +718,20 @@ globalThis.bytebeat = new class {
 		_toggleSettingsModal(show) {
 			const modal = document.getElementById('coderadio-settings-modal');
 			if(!modal) return;
-			if(show) this._syncSettingsModal();
+			if(show) { this._syncSettingsModal(); this._refreshMidiDevices(); }
 			modal.classList.toggle('is-hidden', !show);
 		}
+	_refreshMidiDevices() {
+		const el = document.getElementById('coderadio-midi-devices');
+		if (!el) return;
+		if (!midi._access) { el.textContent = 'Approve the browser prompt, then reopen settings.'; return; }
+		const inputs = [...midi._access.inputs.values()];
+		if (inputs.length === 0) {
+			el.innerHTML = 'No MIDI devices found. macOS: Audio MIDI Setup → Window → Show MIDI Studio → double-click IAC Driver → Device is online.';
+			return;
+		}
+		el.innerHTML = inputs.map(i => `🎹 ${i.name || i.id}`).join(' · ');
+	}
 		/// Continuous Play — compute play duration from loopSamples + settings,
 		/// then set a timer that auto-advances to the next track.
 		_computePlayDuration(track) {
