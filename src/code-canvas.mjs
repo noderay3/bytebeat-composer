@@ -15,9 +15,26 @@ export class CodeCanvas {
 		this._ranges = [];
 		this._enabled = true;
 		this._ready = false;
+		this._stripePat = null; // diagonal stripe pattern for structural highlights
 
-		// Delay creation until the editor DOM is laid out.
 		requestAnimationFrame(() => this._create());
+	}
+
+	_createStripePattern(color) {
+		// Tiny 8×8 diagonal stripe — created once per color, cached
+		const key = color;
+		if (!this._patterns) this._patterns = {};
+		if (this._patterns[key]) return this._patterns[key];
+		const pat = document.createElement('canvas');
+		pat.width = pat.height = 8;
+		const pctx = pat.getContext('2d');
+		pctx.fillStyle = color;
+		pctx.fillRect(0, 0, 8, 8);
+		pctx.fillStyle = 'transparent';
+		pctx.clearRect(0, 0, 4, 4);
+		pctx.clearRect(4, 4, 4, 4);
+		this._patterns[key] = this._ctx.createPattern(pat, 'repeat');
+		return this._patterns[key];
 	}
 
 	set enabled(v) {
@@ -115,12 +132,31 @@ export class CodeCanvas {
 			const y = start.top  - edTop;
 			const w = end.right  - start.left;
 			const h = Math.max(end.bottom - start.top, start.bottom - start.top);
-
 			if (w <= 0 || h <= 0) continue;
 
-			ctx.fillStyle = colorToRGBA(r.color || '#4ec05a', r.alpha != null ? r.alpha : 0.20);
-			roundRect(ctx, x - 1, y, w + 2, h, 3);
-			ctx.fill();
+			if (r.render === 'stripe') {
+				// Structural highlight (ternary, short-circuit) — diagonal
+				// stripe fill + thin border, stands out from operator glow
+				const rgba = colorToRGBA(r.color || '#4ec05a', 0.25);
+				const pat = this._createStripePattern(rgba);
+				ctx.fillStyle = pat;
+				roundRect(ctx, x - 1, y, w + 2, h, 3);
+				ctx.fill();
+				ctx.strokeStyle = colorToRGBA(r.color || '#4ec05a', 0.55);
+				ctx.lineWidth = 1;
+				roundRect(ctx, x - 1, y, w + 2, h, 3);
+				ctx.stroke();
+			} else if (r.render === 'pulse') {
+				// Bit-shift pulse — subtle gold dot, rhythmic
+				ctx.fillStyle = colorToRGBA(r.color || '#ffd28a', 0.20);
+				roundRect(ctx, x, y, w, h, 3);
+				ctx.fill();
+			} else {
+				// Default / glow — flat fill, operator / number tint
+				ctx.fillStyle = colorToRGBA(r.color || '#4ec05a', r.alpha != null ? r.alpha : 0.15);
+				roundRect(ctx, x - 1, y, w + 2, h, 3);
+				ctx.fill();
+			}
 		}
 	}
 }

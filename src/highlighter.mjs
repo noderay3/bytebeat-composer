@@ -71,15 +71,17 @@ export class Highlighter {
 					from: active ? b.trueFrom : b.falseFrom,
 					to:   active ? b.trueTo   : b.falseTo,
 					color: active ? '#4ec05a' : '#6fb0ff',
+					render: 'stripe', // diagonal hash — structural, distinct from operator glow
 				});
 			} else if (b.kind === 'and' && this.shortCircuit) {
-				if (active) ranges.push({ from: b.trueFrom, to: b.trueTo, color: '#4ec05a' });
+				if (active) ranges.push({ from: b.trueFrom, to: b.trueTo, color: '#4ec05a', render: 'stripe' });
 			} else if (b.kind === 'or' && this.shortCircuit) {
-				if (!active) ranges.push({ from: b.trueFrom, to: b.trueTo, color: '#6fb0ff' });
+				if (!active) ranges.push({ from: b.trueFrom, to: b.trueTo, color: '#6fb0ff', render: 'stripe' });
 			} else if (b.kind === 'shift' && this.bitShift) {
 				ranges.push({
 					from: b.bitFrom, to: b.bitTo,
 					color: active ? '#ffd28a' : '#3a414d',
+					render: 'pulse', // subtle gold — rhythmic
 				});
 			}
 		}
@@ -92,7 +94,8 @@ export class Highlighter {
 				ranges.push({
 					from: v.from, to: v.to,
 					color: byteToColor(bv),
-					alpha: 0.10 + (bv / 255) * 0.12, // subtle tint, doesn't fight outlines
+					alpha: 0.10 + (bv / 255) * 0.12,
+					render: 'glow', // flat fill — subtle background
 				});
 			}
 		}
