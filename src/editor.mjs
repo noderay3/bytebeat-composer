@@ -82,15 +82,13 @@ const editorView = initValue => new EditorView({
 			EditorView.updateListener.of(view => {
 				if(view.docChanged) {
 					const src = view.state.doc.toString();
-					// Prevent CodeMirror from collapsing when the document
-					// becomes empty — contentEditable can lose focus/input.
-					if (src.length === 0) {
-						view.dispatch({ changes: { from: 0, insert: '0' } });
-						return;
-					}
 					globalThis.bytebeat.sendData({ setFunction: src });
 					if(globalThis.bytebeat.explorer) {
 						globalThis.bytebeat.explorer.onEditorChange(src);
+					}
+					// Keep the highlighter in sync with manual edits (paste, typing)
+					if (globalThis.bytebeat._onEditorChange) {
+						globalThis.bytebeat._onEditorChange(src);
 					}
 				}
 			}),

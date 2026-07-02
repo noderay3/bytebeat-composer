@@ -102,7 +102,7 @@ const trackList = new TrackList(radio, track => {
 // MutationObserver and records each `.entry` as the user expands it).
 radio.setUniverseProvider(() => trackList.getKnownTracks());
 
-document.title = 'Bytebeat radio · b897b2a';
+document.title = 'Bytebeat radio · bf2e44d';
 globalThis.bytebeat = new class {
 	constructor() {
 		this.audioCtx = null;
@@ -323,6 +323,7 @@ globalThis.bytebeat = new class {
 		// Expose editor + legend on the global so devtools can poke around
 		// and so callers (e.g. legend "Try" buttons) reach the editor.
 		this.editor = editor;
+		globalThis.bytebeat._onEditorChange = (src) => highlighter.updateCode(src);
 		this.legend = legend;
 		legend.initElements();
 		// Radio core — the universe is the composer's existing library
