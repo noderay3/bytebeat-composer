@@ -319,7 +319,7 @@ globalThis.bytebeat = new class {
 	}
 	initAfterDom() {
 		editor.init();
-		codeCanvas = null; // canvas disabled for now — was: new CodeCanvas(editor.view);
+		codeCanvas = new CodeCanvas(editor.view);
 		// Expose editor + legend on the global so devtools can poke around
 		// and so callers (e.g. legend "Try" buttons) reach the editor.
 		this.editor = editor;
