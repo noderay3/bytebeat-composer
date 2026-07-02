@@ -1,61 +1,71 @@
 // Live code highlighter — mirrors Strudel's active-code pattern for bytebeat.
 // Parses the expression with Lezer (JavaScript CST) to find branch points
-// (ternaries, short-circuit logic) and bit-level features (shift amounts,
-// mask literals), then at each tick evaluates which parts are active and
-// returns source ranges for the editor's activeRangesField to paint.
+// (ternaries, short-circuit logic), bit-level features (shift amounts),
+// operators to glow by value, and number literals to pulse.
 //
 // Wire: call updateCode(src) on editor change, tick(t) from the play loop.
-// Gate:  check this.enabled before calling tick().
 
 import { javascriptLanguage } from '@codemirror/lang-javascript';
 
+// 0 → cool blue, 128 → green, 255 → warm red
+function byteToColor(v) {
+	const h = 240 - (v / 255) * 240; // 240° blue → 0° red
+	const s = 75;
+	const l = 55 + (v / 255) * 10;   // brighter at high values
+	return `hsl(${h.toFixed(0)},${s}%,${l}%)`;
+}
+
 export class Highlighter {
 	constructor() {
-		// Per-mode toggles — all default on, set by consumer from settings.
 		this.ternary = true;
 		this.shortCircuit = true;
 		this.bitShift = true;
-		this.branches = [];    // {condCode, trueFrom, trueTo, falseFrom, falseTo, kind}
+		this.operatorGlow = true;
+		this.branches = [];   // branch conditions → bitmask
+		this._vals = [];      // operator / number value expressions
 		this._evalFn = null;
-		this._lastMask = -1;
+		this._lastState = null;
 	}
 
-	/// True when ANY mode is enabled (for the master early-out).
 	get enabled() {
-		return this.ternary || this.shortCircuit || this.bitShift;
+		return this.ternary || this.shortCircuit || this.bitShift || this.operatorGlow;
 	}
 
 	updateCode(code) {
 		this.branches = [];
+		this._vals = [];
 		this._evalFn = null;
-		this._lastMask = -1;
+		this._lastState = null;
 		if (!code || code.length < 3) return false;
 
 		let topNode;
-		try {
-			const tree = javascriptLanguage.parser.parse(code);
-			topNode = tree.topNode;
-		} catch (_) { return false; }
+		try { topNode = javascriptLanguage.parser.parse(code).topNode; }
+		catch (_) { return false; }
 
 		this._collectCST(topNode, code);
-		if (this.branches.length === 0) return false;
+		if (this.branches.length === 0 && this._vals.length === 0) return false;
 
 		this._buildEvalFn();
 		return true;
 	}
 
 	tick(t) {
-		if (!this.enabled || !this._evalFn || this.branches.length === 0) return null;
-		let mask;
-		try { mask = this._evalFn(t) | 0; }
+		if (!this.enabled || !this._evalFn) return null;
+		let result;
+		try { result = this._evalFn(t); }
 		catch (_) { return null; }
-		if (mask === this._lastMask) return null;
-		this._lastMask = mask;
+		if (!result) return null;
+
+		const mask = result[0] | 0;
+		// Only emit when state changed (branches OR values shifted)
+		if (mask === this._lastState && this._vals.length === 0) return null;
+		this._lastState = mask;
 
 		const ranges = [];
-		for (let i = 0; i < this.branches.length; i++) {
-			const b = this.branches[i];
-			const active = !!(mask & (1 << i));
+		let vi = 1; // value index (after mask at [0])
+
+		for (const b of this.branches) {
+			const active = !!(mask & (1 << b._bi));
 			if (b.kind === 'ternary' && this.ternary) {
 				ranges.push({
 					from: active ? b.trueFrom : b.falseFrom,
@@ -73,23 +83,32 @@ export class Highlighter {
 				});
 			}
 		}
+
+		// Operator glow + number pulse: values[vi..] are 0-255 byte values
+		if (this.operatorGlow) {
+			for (const v of this._vals) {
+				const bv = result[vi++] | 0;
+				if (v.from >= v.to) continue;
+				ranges.push({
+					from: v.from, to: v.to,
+					color: byteToColor(bv),
+					alpha: 0.18 + (bv / 255) * 0.22, // more opaque at higher values
+				});
+			}
+		}
+
 		return ranges.length ? ranges : null;
 	}
 
-	reset() { this._lastMask = -1; }
+	reset() { this._lastState = null; }
 
 	// ── CST walk ───────────────────────────────────────────────────────
 
 	_collectCST(node, code) {
-		if (node.name === 'ConditionalExpression') {
-			this._collectTernary(node, code);
-		}
-		if (node.name === 'BinaryExpression') {
-			this._collectBinary(node, code);
-		}
-		for (let c = node.firstChild; c; c = c.nextSibling) {
-			this._collectCST(c, code);
-		}
+		if (node.name === 'ConditionalExpression') this._collectTernary(node, code);
+		if (node.name === 'BinaryExpression') this._collectBinary(node, code);
+		if (node.name === 'Number') this._collectNumber(node, code);
+		for (let c = node.firstChild; c; c = c.nextSibling) this._collectCST(c, code);
 	}
 
 	_collectTernary(node, code) {
@@ -103,57 +122,69 @@ export class Highlighter {
 		const condCode = code.slice(exprs[0].from, exprs[0].to);
 		if (!condCode) return;
 		this.branches.push({
-			kind: 'ternary',
-			condCode,
-			trueFrom:  exprs[1].from,
-			trueTo:    exprs[1].to,
-			falseFrom: exprs[2].from,
-			falseTo:   exprs[2].to,
+			kind: 'ternary', condCode, _bi: this.branches.length,
+			trueFrom: exprs[1].from, trueTo: exprs[1].to,
+			falseFrom: exprs[2].from, falseTo: exprs[2].to,
 		});
 	}
 
 	_collectBinary(node, code) {
-		// Identify the operator token — LogicOp for &&/||, BitOp for &/|/^/>>/<<
 		let left = null, op = null, right = null, opText = '';
 		for (let c = node.firstChild; c; c = c.nextSibling) {
 			const txt = code.slice(c.from, c.to);
 			if (c.name === 'LogicOp' || c.name === 'BitOp' || c.name === 'ArithOp') {
 				op = c; opText = txt;
-			} else if (!left) {
-				left = c;
-			} else {
-				right = c;
-			}
+			} else if (!left) left = c;
+			else right = c;
 		}
 		if (!left || !right) return;
 
-		// Short-circuit logic: a && b / a || b
+		// Short-circuit logic
 		if (opText === '&&' || opText === '||') {
 			const condCode = code.slice(left.from, left.to);
 			if (!condCode) return;
 			this.branches.push({
-				kind: opText === '&&' ? 'and' : 'or',
-				condCode,
-				trueFrom:  right.from,  // the "second argument" whose liveness we track
-				trueTo:    right.to,
-				falseFrom: 0, falseTo: 0, // unused
+				kind: opText === '&&' ? 'and' : 'or', condCode,
+				_bi: this.branches.length,
+				trueFrom: right.from, trueTo: right.to,
+				falseFrom: 0, falseTo: 0,
 			});
 		}
 
-		// Bit shift: t>>N — pulse the shift amount when the shifted bit toggles
+		// Bit shift pulse
 		if ((opText === '>>' || opText === '>>>') && left.name === 'VariableName'
 			&& code.slice(left.from, left.to) === 't') {
-			const Ncode = code.slice(right.from, right.to);
-			const N = parseInt(Ncode, 10);
+			const N = parseInt(code.slice(right.from, right.to), 10);
 			if (!isNaN(N) && N >= 0 && N < 32) {
 				this.branches.push({
-					kind: 'shift',
-					condCode: `(t>>${N})&1`,  // eval: toggles with the shifted bit
-					bitFrom: right.from,
-					bitTo:   right.to,
+					kind: 'shift', condCode: `(t>>${N})&1`,
+					_bi: this.branches.length,
+					bitFrom: right.from, bitTo: right.to,
 					trueFrom: 0, trueTo: 0, falseFrom: 0, falseTo: 0,
 				});
 			}
+		}
+
+		// Operator glow — color the operator token by the expression's byte value
+		if (op && this.operatorGlow) {
+			const exprCode = code.slice(node.from, node.to);
+			if (exprCode && exprCode.length < 200) {
+				this._vals.push({ from: op.from, to: op.to, _code: exprCode });
+			}
+		}
+	}
+
+	_collectNumber(node, code) {
+		// Pulse numeric literals by their parent expression's activity
+		// Walk up to the nearest BinaryExpression parent (not possible in
+		// a pure recursive walk, so just pulse the number itself by its
+		// constant value — gives a static warm/cool tint based on magnitude)
+		if (!this.operatorGlow) return;
+		const numCode = code.slice(node.from, node.to);
+		// Use the number as its own expression — constant values produce
+		// a steady color tint showing hot (large) vs cool (small) literals
+		if (numCode && node.from < node.to) {
+			this._vals.push({ from: node.from, to: node.to, _code: `(${numCode})>>>0` });
 		}
 	}
 
@@ -165,10 +196,18 @@ export class Highlighter {
 		params.push('int', 'window');
 		values.push(Math.floor, globalThis);
 
-		const parts = this.branches.map((b, i) =>
+		const parts = [];
+		// Branch conditions → bitmask
+		const maskParts = this.branches.map((b, i) =>
 			`((${b.condCode}) ? ${1 << i} : 0)`);
-		const body = `return ${parts.join(' | ') || '0'};`;
+		parts.push(maskParts.join(' | ') || '0');
 
+		// Operator / number value expressions → byte values
+		for (const v of this._vals) {
+			parts.push(`((${v._code})>>>0)&255`);
+		}
+
+		const body = `return [${parts.join(', ')}];`;
 		try {
 			this._evalFn = new Function(...params, 't', body)
 				.bind(globalThis, ...values);

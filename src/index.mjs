@@ -371,6 +371,10 @@ globalThis.bytebeat = new class {
 			try {
 				const saved = localStorage.getItem('coderadio.hlBitShift');
 				highlighter.bitShift = saved === null ? true : saved === '1';
+			try {
+				const saved = localStorage.getItem('coderadio.hlOpGlow');
+				highlighter.operatorGlow = saved === null ? true : saved === '1';
+			} catch { highlighter.operatorGlow = true; }
 			} catch { highlighter.bitShift = true; }
 		})();
 		// MIDI input — start listening + wire transposition callback.
@@ -648,6 +652,13 @@ globalThis.bytebeat = new class {
 					try { localStorage.setItem('coderadio.hlBitShift', hlShift.checked ? '1' : '0'); } catch(_) {}
 				});
 			}
+			const hlGlow = document.getElementById('setting-hl-opglow');
+			if(hlGlow) {
+				hlGlow.addEventListener('change', () => {
+					highlighter.operatorGlow = hlGlow.checked;
+					try { localStorage.setItem('coderadio.hlOpGlow', hlGlow.checked ? '1' : '0'); } catch(_) {}
+				});
+			}
 			// MIDI input
 			const midiEl = document.getElementById('setting-midi-enabled');
 			if(midiEl) {
@@ -704,6 +715,8 @@ globalThis.bytebeat = new class {
 			if(hlSC) hlSC.checked = highlighter.shortCircuit;
 			const hlShift = document.getElementById('setting-hl-bitshift');
 			if(hlShift) hlShift.checked = highlighter.bitShift;
+			const hlGlow = document.getElementById('setting-hl-opglow');
+			if(hlGlow) hlGlow.checked = highlighter.operatorGlow;
 			// Continuous Play
 			const cp = document.getElementById('setting-continuous-play');
 			if(cp) cp.checked = this.continuousPlay;
