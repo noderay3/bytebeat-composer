@@ -1,10 +1,10 @@
 // Canvas overlay for live code highlighting.
 // Renders a transparent <canvas> on top of the CodeMirror editor and draws
-// per-character visual effects — color tints, glows, heat maps — driven by
-// the bytebeat instrumenter at ~20 fps. No CSS outlines, no boxes.
+// per-character visual effects — color tints, glows — driven by the
+// highlighter at ~20 fps. No CSS outlines, no boxes.
 //
 // Wire:  canvas = new CodeCanvas(editor.view)
-//        canvas.tick(ranges, byteSample)  — called from the audio loop
+//        canvas.tick(ranges)  — called from the audio loop
 
 export class CodeCanvas {
 	constructor(view) {
@@ -12,72 +12,72 @@ export class CodeCanvas {
 		this._canvas = null;
 		this._ctx = null;
 		this._raf = 0;
-		this._ranges = [];       // current frame's ranges [{from, to, color, alpha}]
-		this._targets = [];      // smoothed target values
+		this._ranges = [];
 		this._enabled = true;
+		this._ready = false;
 
-		this._create();
-		this._onResize = () => this._syncSize();
-		window.addEventListener('resize', this._onResize);
+		// Delay creation until the editor DOM is laid out.
+		requestAnimationFrame(() => this._create());
 	}
 
-	/// Enable/disable the overlay. Call from settings toggle.
 	set enabled(v) {
 		this._enabled = v;
-		if (!v) { this._ctx && this._ctx.clearRect(0, 0, this._canvas.width, this._canvas.height); }
+		if (!v && this._ctx) {
+			this._ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
+		}
 	}
 
-	/// Push new highlight ranges. Called from the audio loop (~62 Hz).
-	/// Ranges are {from, to, color, alpha?} where from/to are document offsets.
-	tick(ranges, _byteSample) {
-		if (!this._enabled || !this._ctx) return;
+	tick(ranges) {
+		if (!this._enabled || !this._ready) return;
 		this._ranges = ranges || [];
 		if (!this._raf) this._startLoop();
 	}
 
 	destroy() {
 		cancelAnimationFrame(this._raf);
-		window.removeEventListener('resize', this._onResize);
+		if (this._resizeObs) this._resizeObs.disconnect();
 		if (this._canvas) this._canvas.remove();
-		this._canvas = null;
-		this._ctx = null;
+		this._canvas = null; this._ctx = null;
 	}
 
 	// ── Internals ─────────────────────────────────────────────────────
 
 	_create() {
-		// Attach as a sibling of the editor container (not inside scrollDOM)
-		// so we never touch CodeMirror's internal DOM structure.
-		const editorDom = this.view.dom;
-		if (!editorDom || !editorDom.parentElement) return;
+		const dom = this.view.dom;
+		if (!dom || !dom.parentElement) return;
 
 		this._canvas = document.createElement('canvas');
 		this._canvas.id = 'coderadio-code-canvas';
+		// Sit above editor content, below cursor/selection. pointer-events:none
+		// so all mouse interaction falls through to CodeMirror.
 		this._canvas.style.cssText =
-			'position:absolute;top:0;left:0;pointer-events:none;opacity:0.85;';
+			'position:absolute;top:0;left:0;z-index:2;pointer-events:none;opacity:0.8;';
 		this._canvas.setAttribute('aria-hidden', 'true');
 
-		editorDom.style.position = 'relative';
-		editorDom.insertBefore(this._canvas, editorDom.firstChild);
+		// Insert as first child of the editor's positioned container
+		dom.style.position = 'relative';
+		dom.appendChild(this._canvas);
 
 		this._ctx = this._canvas.getContext('2d');
 		this._syncSize();
+		this._ready = true;
+
+		// Keep size in sync with editor layout changes
+		this._resizeObs = new ResizeObserver(() => this._syncSize());
+		this._resizeObs.observe(dom);
 	}
 
 	_syncSize() {
 		if (!this._canvas || !this._ctx) return;
 		const dpr = window.devicePixelRatio || 1;
-		const dom = this.view.dom;
-		const rect = dom.getBoundingClientRect();
+		const rect = this.view.dom.getBoundingClientRect();
+		if (rect.width === 0 || rect.height === 0) return;
 
-		const w = rect.width;
-		const h = rect.height;
-		this._canvas.style.width = w + 'px';
-		this._canvas.style.height = h + 'px';
-		this._canvas.width = Math.round(w * dpr);
-		this._canvas.height = Math.round(h * dpr);
+		this._canvas.style.width  = rect.width  + 'px';
+		this._canvas.style.height = rect.height + 'px';
+		this._canvas.width  = Math.round(rect.width  * dpr);
+		this._canvas.height = Math.round(rect.height * dpr);
 		this._ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
 		this._editorRect = rect;
 	}
 
@@ -85,8 +85,14 @@ export class CodeCanvas {
 		const loop = () => {
 			this._raf = 0;
 			this._render();
-			if (this._ranges.length) this._raf = requestAnimationFrame(loop);
+			// Keep looping while we have ranges OR recently had them
+			// (one extra frame to clear after ranges go empty)
+			if (this._ranges.length || this._hadRanges) {
+				this._hadRanges = this._ranges.length > 0;
+				this._raf = requestAnimationFrame(loop);
+			}
 		};
+		this._hadRanges = false;
 		this._raf = requestAnimationFrame(loop);
 	}
 
@@ -98,26 +104,26 @@ export class CodeCanvas {
 		ctx.clearRect(0, 0, cw, ch);
 
 		const edLeft = this._editorRect.left;
+		const edTop  = this._editorRect.top;
 
 		for (const r of this._ranges) {
 			const start = this.view.coordsAtPos(r.from);
-			const end = this.view.coordsAtPos(r.to);
+			const end   = this.view.coordsAtPos(r.to);
 			if (!start || !end) continue;
 
-			// coordsAtPos returns viewport-relative; make canvas-relative
 			const x = start.left - edLeft;
-			const y = start.top - this._editorRect.top;
-			const w = end.right - start.left;
+			const y = start.top  - edTop;
+			const w = end.right  - start.left;
 			const h = Math.max(end.bottom - start.top, start.bottom - start.top);
 
-			ctx.fillStyle = colorToRGBA(r.color || '#4ec05a', r.alpha != null ? r.alpha : 0.25);
+			if (w <= 0 || h <= 0) continue;
+
+			ctx.fillStyle = colorToRGBA(r.color || '#4ec05a', r.alpha != null ? r.alpha : 0.28);
 			roundRect(ctx, x - 1, y, w + 2, h, 3);
 			ctx.fill();
 		}
 	}
 }
-
-// ── Helpers ─────────────────────────────────────────────────────────
 
 function colorToRGBA(color, alpha) {
 	if (color.startsWith('#')) {
