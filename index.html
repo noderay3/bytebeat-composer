@@ -106,12 +106,32 @@
 			</div>
 				<div class="coderadio-setting">
 					<label class="coderadio-switch">
-						<input type="checkbox" id="setting-code-highlight" checked>
+						<input type="checkbox" id="setting-hl-ternary" checked>
 						<span class="coderadio-switch-slider"></span>
 					</label>
 					<div class="coderadio-setting-text">
-						<p class="coderadio-setting-title">Live Code Highlighting</p>
-						<p class="coderadio-setting-desc">Highlight active branches in the code editor as the track plays — ternary paths, short-circuit logic, and bit-shift amounts pulse with the music.</p>
+						<p class="coderadio-setting-title">Highlight: Ternary branches</p>
+						<p class="coderadio-setting-desc">Outline the active branch of each <code>?:</code> expression — green for true, blue for false.</p>
+					</div>
+				</div>
+				<div class="coderadio-setting">
+					<label class="coderadio-switch">
+						<input type="checkbox" id="setting-hl-shortcircuit" checked>
+						<span class="coderadio-switch-slider"></span>
+					</label>
+					<div class="coderadio-setting-text">
+						<p class="coderadio-setting-title">Highlight: Short-circuit logic</p>
+						<p class="coderadio-setting-desc">Glow the right side of <code>&amp;&amp;</code> and <code>||</code> when itʼs actually evaluated.</p>
+					</div>
+				</div>
+				<div class="coderadio-setting">
+					<label class="coderadio-switch">
+						<input type="checkbox" id="setting-hl-bitshift" checked>
+						<span class="coderadio-switch-slider"></span>
+					</label>
+					<div class="coderadio-setting-text">
+						<p class="coderadio-setting-title">Highlight: Bit-shift pulse</p>
+						<p class="coderadio-setting-desc">Pulse the shift amount in <code>t&gt;&gt;N</code> gold at the rate of the shifted bit.</p>
 					</div>
 				</div>
 				<div class="coderadio-setting">

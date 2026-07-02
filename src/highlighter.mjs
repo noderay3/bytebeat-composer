@@ -11,10 +11,18 @@ import { javascriptLanguage } from '@codemirror/lang-javascript';
 
 export class Highlighter {
 	constructor() {
-		this.enabled = true;   // set by consumer (tied to settings toggle)
+		// Per-mode toggles — all default on, set by consumer from settings.
+		this.ternary = true;
+		this.shortCircuit = true;
+		this.bitShift = true;
 		this.branches = [];    // {condCode, trueFrom, trueTo, falseFrom, falseTo, kind}
 		this._evalFn = null;
 		this._lastMask = -1;
+	}
+
+	/// True when ANY mode is enabled (for the master early-out).
+	get enabled() {
+		return this.ternary || this.shortCircuit || this.bitShift;
 	}
 
 	updateCode(code) {
@@ -48,20 +56,17 @@ export class Highlighter {
 		for (let i = 0; i < this.branches.length; i++) {
 			const b = this.branches[i];
 			const active = !!(mask & (1 << i));
-			if (b.kind === 'ternary') {
+			if (b.kind === 'ternary' && this.ternary) {
 				ranges.push({
 					from: active ? b.trueFrom : b.falseFrom,
 					to:   active ? b.trueTo   : b.falseTo,
 					color: active ? '#4ec05a' : '#6fb0ff',
 				});
-			} else if (b.kind === 'and') {
-				// a && b — when a is truthy, b is evaluated (active)
+			} else if (b.kind === 'and' && this.shortCircuit) {
 				if (active) ranges.push({ from: b.trueFrom, to: b.trueTo, color: '#4ec05a' });
-			} else if (b.kind === 'or') {
-				// a || b — when a is falsy, b is evaluated (active)
+			} else if (b.kind === 'or' && this.shortCircuit) {
 				if (!active) ranges.push({ from: b.trueFrom, to: b.trueTo, color: '#6fb0ff' });
-			} else if (b.kind === 'shift') {
-				// t>>N — pulse the shift amount digit(s) based on (t>>N)&1
+			} else if (b.kind === 'shift' && this.bitShift) {
 				ranges.push({
 					from: b.bitFrom, to: b.bitTo,
 					color: active ? '#ffd28a' : '#3a414d',

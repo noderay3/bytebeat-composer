@@ -350,15 +350,23 @@ globalThis.bytebeat = new class {
 			const zoom = document.getElementById('control-zoom');
 			if (zoom && saved) zoom.value = parseFloat(saved);
 		})();
+		// Live code highlighting — per-mode toggles, all default on.
+		(function loadHighlightSettings() {
+			try {
+				const saved = localStorage.getItem('coderadio.hlTernary');
+				highlighter.ternary = saved === null ? true : saved === '1';
+			} catch { highlighter.ternary = true; }
+			try {
+				const saved = localStorage.getItem('coderadio.hlShortCircuit');
+				highlighter.shortCircuit = saved === null ? true : saved === '1';
+			} catch { highlighter.shortCircuit = true; }
+			try {
+				const saved = localStorage.getItem('coderadio.hlBitShift');
+				highlighter.bitShift = saved === null ? true : saved === '1';
+			} catch { highlighter.bitShift = true; }
+		})();
 		// Auto-advance (Continuous Play) settings — persisted to localStorage.
 		(function loadAdvanceSettings() {
-		// Live code highlighting — enabled by default.
-		(function loadHighlightSetting() {
-			try {
-				const saved = localStorage.getItem('coderadio.codeHighlight');
-				highlighter.enabled = saved === null ? true : saved === '1';
-			} catch { highlighter.enabled = true; }
-		})();
 			try { this.continuousPlay = localStorage.getItem('coderadio.continuousPlay') === '1'; }
 			catch { this.continuousPlay = false; }
 			try { this.minPlaySec = parseInt(localStorage.getItem('coderadio.minPlaySec'), 10) || 30; }
@@ -595,13 +603,26 @@ globalThis.bytebeat = new class {
 					else if (!cp.checked) this._clearAdvanceTimer();
 				});
 			}
-			// Live code highlighting toggle
-			const hl = document.getElementById('setting-code-highlight');
-			if(hl) {
-				hl.addEventListener('change', () => {
-					highlighter.enabled = hl.checked;
-					try { localStorage.setItem('coderadio.codeHighlight', hl.checked ? '1' : '0'); } catch(_) {}
-					if (!hl.checked) editor.clearActiveRanges();
+			// Live code highlighting — per-mode toggles
+			const hlTernary = document.getElementById('setting-hl-ternary');
+			if(hlTernary) {
+				hlTernary.addEventListener('change', () => {
+					highlighter.ternary = hlTernary.checked;
+					try { localStorage.setItem('coderadio.hlTernary', hlTernary.checked ? '1' : '0'); } catch(_) {}
+				});
+			}
+			const hlSC = document.getElementById('setting-hl-shortcircuit');
+			if(hlSC) {
+				hlSC.addEventListener('change', () => {
+					highlighter.shortCircuit = hlSC.checked;
+					try { localStorage.setItem('coderadio.hlShortCircuit', hlSC.checked ? '1' : '0'); } catch(_) {}
+				});
+			}
+			const hlShift = document.getElementById('setting-hl-bitshift');
+			if(hlShift) {
+				hlShift.addEventListener('change', () => {
+					highlighter.bitShift = hlShift.checked;
+					try { localStorage.setItem('coderadio.hlBitShift', hlShift.checked ? '1' : '0'); } catch(_) {}
 				});
 			}
 			const minEl = document.getElementById('setting-min-play-sec');
@@ -635,8 +656,12 @@ globalThis.bytebeat = new class {
 			const compact = document.getElementById('setting-compact');
 			if(compact) compact.checked = document.body.classList.contains('compact-mode');
 			// Live code highlighting
-			const hl = document.getElementById('setting-code-highlight');
-			if(hl) hl.checked = highlighter.enabled;
+			const hlTernary = document.getElementById('setting-hl-ternary');
+			if(hlTernary) hlTernary.checked = highlighter.ternary;
+			const hlSC = document.getElementById('setting-hl-shortcircuit');
+			if(hlSC) hlSC.checked = highlighter.shortCircuit;
+			const hlShift = document.getElementById('setting-hl-bitshift');
+			if(hlShift) hlShift.checked = highlighter.bitShift;
 			// Continuous Play
 			const cp = document.getElementById('setting-continuous-play');
 			if(cp) cp.checked = this.continuousPlay;
