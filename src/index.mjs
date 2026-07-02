@@ -102,7 +102,7 @@ const trackList = new TrackList(radio, track => {
 // MutationObserver and records each `.entry` as the user expands it).
 radio.setUniverseProvider(() => trackList.getKnownTracks());
 
-document.title = 'Bytebeat radio · 7dd1f88';
+document.title = 'Bytebeat radio · a352dc7';
 globalThis.bytebeat = new class {
 	constructor() {
 		this.audioCtx = null;
@@ -587,24 +587,74 @@ globalThis.bytebeat = new class {
 			this._pianoInstance.destroy();
 			this._pianoInstance = null;
 			container.classList.add('is-hidden');
+			if (this._onPianoKeyDown) { document.removeEventListener('keydown', this._onPianoKeyDown); this._onPianoKeyDown = null; }
+			if (this._onPianoKeyUp)  { document.removeEventListener('keyup', this._onPianoKeyUp); this._onPianoKeyUp = null; }
 			midi.setVirtualNotes([]);
 			this._syncMidiRatio();
-		} else {
-			container.classList.remove('is-hidden');
+			return;
+		}
+		this._pianoOctave = this._pianoOctave || 0;
+		const getBase = () => 48 + (this._pianoOctave || 0) * 12;
+		container.classList.remove('is-hidden');
+		this._pianoNotes = new Set();
+		const addNote = (note) => {
+			this._pianoNotes.add(note);
+			midi.setVirtualNotes([...this._pianoNotes]);
+			if (this.audioWorkletNode) this._syncMidiRatio();
+		};
+		const removeNote = (note) => {
+			this._pianoNotes.delete(note);
+			midi.setVirtualNotes([...this._pianoNotes]);
+			if (this.audioWorkletNode) this._syncMidiRatio();
+		};
+		const buildPiano = () => {
+			if (this._pianoInstance) this._pianoInstance.destroy();
+			const base = getBase();
 			this._pianoInstance = new Piano({
 				container,
-				midiRange: [48, 72], // C3–C5
-				onKeyDown: (note) => {
-					midi.setVirtualNotes([...new Set([...midi._virtualNotes, note])]);
-					if (this.audioWorkletNode) this._syncMidiRatio();
-				},
-				onKeyUp: (note) => {
-					const notes = [...midi._virtualNotes].filter(n => n !== note);
-					midi.setVirtualNotes([...notes]);
-					if (this.audioWorkletNode) this._syncMidiRatio();
-				},
+				midiRange: [base, base + 24],
+				onKeyDown: (note) => addNote(note),
+				onKeyUp: (note) => removeNote(note),
 			});
-		}
+		};
+		buildPiano();
+		// QWERTY: two rows of white keys + number row for black keys
+		const keyMap = {
+			'KeyZ':0,'KeyX':2,'KeyC':4,'KeyV':5,'KeyB':7,'KeyN':9,'KeyM':11,
+			'KeyQ':12,'KeyW':13,'KeyE':15,'KeyR':17,'KeyT':19,'KeyY':21,'KeyU':23,
+			'Digit2':1,'Digit3':3,'Digit5':6,'Digit6':8,'Digit7':10,'Digit9':13,'Digit0':15,
+		};
+		const qwertyKeys = new Set(Object.keys(keyMap));
+		this._qwertyDown = new Map();
+		this._onPianoKeyDown = (e) => {
+			if (!this._pianoInstance) return;
+			if (qwertyKeys.has(e.code) && !e.repeat) {
+				e.preventDefault();
+				const note = getBase() + keyMap[e.code];
+				this._qwertyDown.set(e.code, note);
+				addNote(note);
+				return;
+			}
+			if (e.code === 'ArrowLeft' || e.code === 'ArrowDown') {
+				e.preventDefault();
+				this._pianoOctave = Math.max(-3, (this._pianoOctave || 0) - 1);
+				buildPiano();
+			}
+			if (e.code === 'ArrowRight' || e.code === 'ArrowUp') {
+				e.preventDefault();
+				this._pianoOctave = Math.min(3, (this._pianoOctave || 0) + 1);
+				buildPiano();
+			}
+		};
+		this._onPianoKeyUp = (e) => {
+			if (!this._pianoInstance) return;
+			if (this._qwertyDown.has(e.code)) {
+				removeNote(this._qwertyDown.get(e.code));
+				this._qwertyDown.delete(e.code);
+			}
+		};
+		document.addEventListener('keydown', this._onPianoKeyDown);
+		document.addEventListener('keyup', this._onPianoKeyUp);
 	}
 		/// Settings modal (⚙️ button). Wires dismiss-on-click and
 		/// dismiss-on-Escape, guards against duplicate setup, and
