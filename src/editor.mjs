@@ -16,7 +16,15 @@ const explorerHighlightField = StateField.define({
 		return Decoration.none;
 	},
 	update(deco, tr) {
-		deco = deco.map(tr.changes);
+		// Remap the hover mark across edits so it tracks its subtree. If a
+		// stale position sneaks in (hover + edit race), mapping throws
+		// "Position N is out of range for changeset of length M" inside the
+		// transaction and can leave the view broken — drop the mark instead.
+		try {
+			deco = deco.map(tr.changes);
+		} catch(_) {
+			deco = Decoration.none;
+		}
 		for(const e of tr.effects) {
 			if(e.is(setExplorerHighlight)) {
 				if(e.value === null || e.value.from >= e.value.to) {
@@ -45,16 +53,29 @@ const activeRangesField = StateField.define({
 		return Decoration.none;
 	},
 	update(deco, tr) {
-		deco = deco.map(tr.changes);
+		// Ranges are ABSOLUTE positions computed asynchronously from a
+		// snapshot of the document (worklet tick, explorer's debounced
+		// parse). Never remap them across user edits: after a doc-shrinking
+		// edit, remapping a stale position throws
+		// "Position N is out of range for changeset of length M" inside the
+		// transaction — which bricks the editor (typing and loadCode both
+		// dispatch transactions, so every one rethrows). Just drop the set;
+		// the next producer tick repaints from the fresh document.
+		if(tr.docChanged) {
+			return Decoration.none;
+		}
 		for(const e of tr.effects) {
 			if(e.is(setActiveRanges)) {
 				const ranges = e.value || [];
 				if(ranges.length === 0) {
 					deco = Decoration.none;
 				} else {
-					// Sort by from + length — Decoration.set wants ascending order.
+					// Drop any range beyond the current doc (defense in depth
+					// against stale producers), then sort by from + length —
+					// Decoration.set wants ascending order.
+					const docLen = tr.state.doc.length;
 					const sorted = ranges
-						.filter(r => r && r.from < r.to)
+						.filter(r => r && r.from >= 0 && r.to <= docLen && r.from < r.to)
 						.sort((a, b) => a.from - b.from || a.to - b.to);
 					deco = Decoration.set(sorted.map(r =>
 						Decoration.mark({
