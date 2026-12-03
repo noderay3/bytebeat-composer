@@ -1,0 +1,319 @@
+#!/usr/bin/env node
+// Audit the radio module's playback logic. Pure-JS unit tests over the
+// Radio class — exercises rating mutation, mode toggles, sequential
+// next/prev (always wraps now — no Repeat button), weighted shuffle,
+// lock-to-favorites, the orthogonal rating model edge cases (👎 + ⭐),
+// and the universe-provider injection used to plug in the composer's
+// existing library as the track source.
+//
+// Usage: node scripts/audit-radio.mjs
+// Exit 0 on all-pass, 1 if any assertion fails.
+
+import { fileURLToPath } from 'url';
+import { dirname, resolve } from 'path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const RADIO_PATH = resolve(__dirname, '../src/radio.mjs');
+
+// --- stub the browser globals radio.mjs touches ---------------------
+
+const storage = new Map();
+globalThis.localStorage = {
+	getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+	setItem(k, v) { storage.set(k, String(v)); },
+	removeItem(k) { storage.delete(k); },
+	clear() { storage.clear(); },
+};
+
+const { Radio, trackKey } = await import(RADIO_PATH);
+
+// Synthetic 6-track universe (composer-library shape — has hash, code,
+// description, author, mode, sampleRate).
+function makeTracks() {
+	return [
+		{ hash: 'A', code: 'cA', author: 'a1', description: 'alpha',   mode: 'Bytebeat', sampleRate: 8000 },
+		{ hash: 'B', code: 'cB', author: 'a2', description: 'bravo',   mode: 'Bytebeat', sampleRate: 8000 },
+		{ hash: 'C', code: 'cC', author: 'a3', description: 'charlie', mode: 'Bytebeat', sampleRate: 8000 },
+		{ hash: 'D', code: 'cD', author: 'a4', description: 'delta',   mode: 'Bytebeat', sampleRate: 8000 },
+		{ hash: 'E', code: 'cE', author: 'a5', description: 'echo',    mode: 'Bytebeat', sampleRate: 8000 },
+		{ hash: 'F', code: 'cF', author: 'a6', description: 'foxtrot', mode: 'Bytebeat', sampleRate: 8000 },
+	];
+}
+
+// --- tiny test framework -------------------------------------------
+
+let pass = 0, fail = 0;
+const failures = [];
+const queue = [];
+function test(name, fn) { queue.push({ name, fn }); }
+async function runAll() {
+	for(const { name, fn } of queue) {
+		storage.clear();
+		try {
+			const tracks = makeTracks();
+			const r = new Radio();
+			r.setUniverseProvider(() => tracks);
+			await fn(r, tracks);
+			pass++;
+			console.log(`✓ ${ name }`);
+		} catch(e) {
+			fail++;
+			failures.push({ name, error: e.message });
+			console.log(`✗ ${ name }`);
+			console.log(`  ${ e.message }`);
+		}
+	}
+}
+
+function eq(a, b, msg) {
+	if(a !== b) throw new Error(`${ msg || 'eq' }: expected ${ JSON.stringify(b) }, got ${ JSON.stringify(a) }`);
+}
+function deepEq(a, b, msg) {
+	const sa = JSON.stringify(a), sb = JSON.stringify(b);
+	if(sa !== sb) throw new Error(`${ msg || 'deepEq' }: expected ${ sb }, got ${ sa }`);
+}
+function ok(v, msg) {
+	if(!v) throw new Error(msg || 'expected truthy');
+}
+
+// --- trackKey helper -----------------------------------------------
+
+test('trackKey prefers hash', async () => {
+	eq(trackKey({ hash: 'X', code: 'q' }), 'X');
+});
+test('trackKey falls back to code if no hash', async () => {
+	eq(trackKey({ code: 'q' }), 'q');
+});
+
+// --- ratings -------------------------------------------------------
+
+test('initial rating is unset', async (r, t) => {
+	deepEq(r.getRating(trackKey(t[0])), { rating: null, favorite: false });
+});
+
+test('setRating up then down replaces', async (r, t) => {
+	r.setRating(t[0], 'up');
+	eq(r.getRating('A').rating, 'up');
+	r.setRating(t[0], 'down');
+	eq(r.getRating('A').rating, 'down');
+});
+
+test('setRating to same value toggles off', async (r, t) => {
+	r.setRating(t[0], 'up');
+	r.setRating(t[0], 'up');
+	eq(r.getRating('A').rating, null);
+});
+
+test('toggleFavorite is independent of thumbs', async (r, t) => {
+	r.setRating(t[0], 'down');
+	r.toggleFavorite(t[0]);
+	const v = r.ratings.get('A');
+	eq(v.rating, 'down');
+	eq(v.favorite, true);
+	r.toggleFavorite(t[0]);
+	eq(r.ratings.get('A').favorite, false);
+});
+
+test('ratings persist via localStorage WITH metadata', async (r, t) => {
+	r.setRating(t[1], 'up');
+	r.toggleFavorite(t[2]);
+	// Fresh radio, same storage
+	const r2 = new Radio();
+	r2.setUniverseProvider(() => []); // empty universe — favorites should still work
+	eq(r2.getRating('B').rating, 'up');
+	eq(r2.getRating('C').favorite, true);
+	const favs = r2.getFavoriteTracks();
+	eq(favs.length, 1);
+	eq(favs[0].hash, 'C');
+	eq(favs[0].description, 'charlie', 'metadata persisted alongside the rating');
+});
+
+// --- active list / pool --------------------------------------------
+
+test('active list excludes 👎 when lock-favorites is OFF', async (r, t) => {
+	r.setRating(t[1], 'down');
+	r.setRating(t[3], 'down');
+	const active = r.getActiveList();
+	eq(active.length, 4);
+	ok(!active.some(x => x.hash === 'B'));
+	ok(!active.some(x => x.hash === 'D'));
+});
+
+test('active list is favorites only when lock-favorites ON', async (r, t) => {
+	r.toggleFavorite(t[0]);
+	r.toggleFavorite(t[2]);
+	r.toggleFavorite(t[4]);
+	r.setMode('lockFavorites', true);
+	const active = r.getActiveList();
+	eq(active.length, 3);
+	deepEq(active.map(x => x.hash).sort(), ['A', 'C', 'E']);
+});
+
+test('lock-favorites IGNORES thumbs ratings', async (r, t) => {
+	r.toggleFavorite(t[0]);
+	r.toggleFavorite(t[1]);
+	r.setRating(t[0], 'down'); // 👎 + ⭐ — should still play when locked
+	r.setMode('lockFavorites', true);
+	const active = r.getActiveList();
+	eq(active.length, 2);
+	ok(active.some(x => x.hash === 'A'),
+		'a thumbs-down favorite must still appear when locked');
+});
+
+// --- sequential next/prev ------------------------------------------
+
+test('sequential next walks the list in order', async (r, t) => {
+	r.setCurrent(t[0]);
+	eq(r.next().hash, 'B');
+	eq(r.next().hash, 'C');
+});
+
+test('sequential next wraps end-to-start (no Repeat button)', async (r, t) => {
+	r.setCurrent(t[t.length - 1]); // last track
+	eq(r.next().hash, 'A', 'wrap should happen by default since Repeat is gone');
+});
+
+test('sequential previous walks back', async (r, t) => {
+	r.setCurrent(t[2]); // C
+	eq(r.previous().hash, 'B');
+	eq(r.previous().hash, 'A');
+});
+
+test('sequential previous wraps start-to-end', async (r, t) => {
+	r.setCurrent(t[0]);
+	eq(r.previous().hash, 'F');
+});
+
+test('sequential skips 👎 tracks (when not locked)', async (r, t) => {
+	r.setRating(t[1], 'down');
+	r.setRating(t[2], 'down');
+	r.setCurrent(t[0]); // A
+	eq(r.next().hash, 'D', 'should skip past B and C');
+});
+
+// --- shuffle -------------------------------------------------------
+
+test('shuffle picks from the active pool only', async (r, t) => {
+	r.setRating(t[1], 'down');
+	r.setRating(t[3], 'down');
+	r.setMode('shuffle', true);
+	for(let i = 0; i < 100; i++) {
+		const pick = r.next();
+		ok(pick !== null && pick.hash !== 'B' && pick.hash !== 'D');
+	}
+});
+
+test('shuffle prev/next is symmetric (Spotify-style queue)', async (r, t) => {
+	r.setMode('shuffle', true);
+	r.setCurrent(t[0]);
+	const fwd = [r.next(), r.next(), r.next()];
+	// previous should walk back through the EXACT same sequence we
+	// just went forward — same tracks at same positions, no fresh
+	// random picks.
+	eq(r.previous().hash, fwd[1].hash, 'prev returns the previously-visited track');
+	eq(r.previous().hash, fwd[0].hash);
+});
+
+test('shuffle going forward AGAIN visits the same sequence', async (r, t) => {
+	r.setMode('shuffle', true);
+	r.setCurrent(t[0]);
+	const fwd = [r.next(), r.next(), r.next()];
+	// Walk all the way back, then forward — same tracks each time.
+	r.previous(); r.previous(); r.previous();
+	eq(r.next().hash, fwd[0].hash, 'shuffle queue is stable across direction changes');
+	eq(r.next().hash, fwd[1].hash);
+	eq(r.next().hash, fwd[2].hash);
+});
+
+test('shuffle weight: 👍 is ~3× more likely than unrated', async (r, t) => {
+	r.setRating(t[0], 'up');
+	r.setMode('shuffle', true);
+	const N = 8000;
+	let countA = 0;
+	for(let i = 0; i < N; i++) {
+		if(r.next().hash === 'A') countA++;
+	}
+	const pA = countA / N;
+	ok(pA > 0.32 && pA < 0.43,
+		`weighted shuffle: expected P(A) ~ 0.375, got ${ pA.toFixed(3) }`);
+});
+
+test('lock-favorites + shuffle stays in favorites', async (r, t) => {
+	r.toggleFavorite(t[1]);
+	r.toggleFavorite(t[3]);
+	r.setMode('lockFavorites', true);
+	r.setMode('shuffle', true);
+	for(let i = 0; i < 50; i++) {
+		const pick = r.next();
+		ok(pick !== null && (pick.hash === 'B' || pick.hash === 'D'));
+	}
+});
+
+// --- cursor sync ---------------------------------------------------
+
+test('clicking a track updates the cursor', async (r, t) => {
+	r.setCurrent(t[3]); // D
+	eq(r.next().hash, 'E');
+});
+
+test('setCurrent persists last-played across reloads', async (r, t) => {
+	r.setCurrent(t[2]); // C
+	const tracks = makeTracks();
+	const r2 = new Radio();
+	r2.setUniverseProvider(() => tracks);
+	r2.restoreLastTrack();
+	eq(r2.currentTrack?.hash, 'C');
+});
+
+// --- modes persistence ---------------------------------------------
+
+test('modes persist across reloads (repeat field is dropped)', async (r) => {
+	r.setMode('shuffle', true);
+	r.setMode('lockFavorites', true);
+	const r2 = new Radio();
+	r2.setUniverseProvider(() => []);
+	eq(r2.modes.shuffle, true);
+	eq(r2.modes.lockFavorites, true);
+	eq(r2.modes.repeat, undefined, 'repeat should not be persisted');
+});
+
+test('legacy repeat=true in storage is ignored', async () => {
+	storage.set('coderadio.modes', JSON.stringify({ shuffle: false, lockFavorites: false, repeat: true }));
+	const r = new Radio();
+	r.setUniverseProvider(() => []);
+	eq(r.modes.repeat, undefined, 'old repeat flag should be dropped');
+});
+
+// --- edge cases ----------------------------------------------------
+
+test('next returns null when active list is empty', async (r, t) => {
+	for(const x of t) r.setRating(x, 'down');
+	eq(r.next(), null);
+});
+
+test('lock-favorites with zero favorites: next returns null', async (r) => {
+	r.setMode('lockFavorites', true);
+	eq(r.next(), null);
+});
+
+test('empty universe: getFavoriteTracks still works (metadata persisted)', async (r, t) => {
+	r.toggleFavorite(t[0]);
+	r.toggleFavorite(t[4]);
+	// Simulate library being unloaded — favorites should still render
+	r.setUniverseProvider(() => []);
+	const favs = r.getFavoriteTracks();
+	eq(favs.length, 2);
+	deepEq(favs.map(x => x.hash).sort(), ['A', 'E']);
+});
+
+// --- report --------------------------------------------------------
+
+await runAll();
+
+console.log('\n──────────────────────');
+console.log(`pass: ${ pass }   fail: ${ fail }   total: ${ pass + fail }`);
+if(fail > 0) {
+	console.log('\nFailures:');
+	for(const f of failures) console.log(`  ${ f.name }: ${ f.error }`);
+	process.exit(1);
+}
