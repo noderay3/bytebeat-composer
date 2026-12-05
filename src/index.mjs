@@ -422,6 +422,28 @@ globalThis.bytebeat = new class {
 					catch(e) { console.error('auto-load Classic failed:', e); }
 				}
 			}
+			// Auto-load the library sections of every enabled track type —
+			// the universe only contains tracks from rendered sections, so
+			// a persisted Floatbeat/Funcbeat checkbox needs its section
+			// loaded or the filter has nothing to let through.
+			const typeSections = {
+				Floatbeat: ['library-floatbeat', 'library-floatbeat-big'],
+				Funcbeat: ['library-funcbeat']
+			};
+			for(const [typeName, sectionIds] of Object.entries(typeSections)) {
+				if(!radio.isTypeEnabled(typeName)) continue;
+				for(const id of sectionIds) {
+					const container = document.getElementById(id);
+					const summary = container && container.previousElementSibling;
+					if(summary && summary.classList.contains('library-header')) {
+						try {
+							await library.onclickLibraryHeader(summary);
+						} catch(e) {
+							console.error(`auto-load ${ id } failed:`, e);
+						}
+					}
+				}
+			}
 			// Now the universe is seeded. Try to resume the last-played
 			// track. If this is a fresh session (incognito / first visit),
 			// default to "the 42 melody" — the canonical bytebeat one-liner.
@@ -761,6 +783,35 @@ globalThis.bytebeat = new class {
 				hlGlow.addEventListener('change', () => {
 					highlighter.operatorGlow = hlGlow.checked;
 					try { localStorage.setItem('coderadio.hlOpGlow', hlGlow.checked ? '1' : '0'); } catch(_) {}
+				});
+			}
+			// Track types — which modes the shuffle pool draws from.
+			// setTypeEnabled rejects the last-enabled uncheck; snap the
+			// checkbox back and surface a transient hint.
+			const typeHint = document.getElementById('coderadio-type-hint');
+			let typeHintTimer = null;
+			const showTypeHint = () => {
+				if(!typeHint) return;
+				typeHint.classList.remove('is-hidden');
+				clearTimeout(typeHintTimer);
+				typeHintTimer = setTimeout(() => typeHint.classList.add('is-hidden'), 2500);
+			};
+			const typeBoxes = [
+				['setting-type-bytebeat', 'Bytebeat'],
+				['setting-type-signed', 'Signed Bytebeat'],
+				['setting-type-floatbeat', 'Floatbeat'],
+				['setting-type-funcbeat', 'Funcbeat']
+			];
+			for(const [id, typeName] of typeBoxes) {
+				const box = document.getElementById(id);
+				if(!box) continue;
+				box.checked = radio.isTypeEnabled(typeName);
+				box.addEventListener('change', () => {
+					const ok = radio.setTypeEnabled(typeName, box.checked);
+					if(!ok) {
+						box.checked = radio.isTypeEnabled(typeName);
+						showTypeHint();
+					}
 				});
 			}
 			// MIDI input
