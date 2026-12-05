@@ -44,10 +44,10 @@ export const TRACK_TYPES = ['Bytebeat', 'Signed Bytebeat', 'Floatbeat', 'Funcbea
 
 /// Boot/default state: only classic Bytebeat plays until the user opts in.
 const DEFAULT_TYPES = {
-	'Bytebeat': true,
+	Bytebeat: true,
 	'Signed Bytebeat': false,
-	'Floatbeat': false,
-	'Funcbeat': false,
+	Floatbeat: false,
+	Funcbeat: false
 };
 
 /// trackKey(track) — the canonical identifier used by the rating store.
@@ -388,7 +388,7 @@ export class Radio {
 			// Missing keys (legacy JSON, or a type added later) fall back
 			// to defaults instead of being coerced to false.
 			for(const t of TRACK_TYPES) {
-				this.types[t] = (obj && t in obj) ? !!obj[t] : DEFAULT_TYPES[t];
+				this.types[t] = obj && t in obj ? !!obj[t] : DEFAULT_TYPES[t];
 			}
 		} catch(_) {}
 	}

@@ -1,7 +1,7 @@
 import { Editor } from './editor.mjs';
 import { Legend } from './legend.mjs';
 import { Library } from './library.mjs';
-import { Radio } from './radio.mjs';
+import { Radio, TRACK_TYPES } from './radio.mjs';
 import { Scope } from './scope.mjs';
 import { TrackList } from './track-list.mjs';
 import { UI } from './ui.mjs';
@@ -321,6 +321,28 @@ globalThis.bytebeat = new class {
 		}
 		this.initAfterDom();
 	}
+	/// Load the library sections a track type lives in — called at boot
+	/// for every enabled type and mid-session when the user enables one.
+	/// The universe only contains tracks from rendered sections, so
+	/// without this a freshly-enabled type has nothing to let through.
+	async _loadTypeSections(typeName) {
+		const typeSections = {
+			Floatbeat: ['library-floatbeat', 'library-floatbeat-big'],
+			Funcbeat: ['library-funcbeat']
+		};
+		// Signed Bytebeat lives in Classic, which always auto-loads.
+		for(const id of typeSections[typeName] || []) {
+			const container = document.getElementById(id);
+			const summary = container && container.previousElementSibling;
+			if(summary && summary.classList.contains('library-header')) {
+				try {
+					await library.onclickLibraryHeader(summary);
+				} catch(e) {
+					console.error(`auto-load ${ id } failed:`, e);
+				}
+			}
+		}
+	}
 	initAfterDom() {
 		editor.init();
 		codeCanvas = new CodeCanvas(editor.view);
@@ -426,23 +448,8 @@ globalThis.bytebeat = new class {
 			// the universe only contains tracks from rendered sections, so
 			// a persisted Floatbeat/Funcbeat checkbox needs its section
 			// loaded or the filter has nothing to let through.
-			const typeSections = {
-				Floatbeat: ['library-floatbeat', 'library-floatbeat-big'],
-				Funcbeat: ['library-funcbeat']
-			};
-			for(const [typeName, sectionIds] of Object.entries(typeSections)) {
-				if(!radio.isTypeEnabled(typeName)) continue;
-				for(const id of sectionIds) {
-					const container = document.getElementById(id);
-					const summary = container && container.previousElementSibling;
-					if(summary && summary.classList.contains('library-header')) {
-						try {
-							await library.onclickLibraryHeader(summary);
-						} catch(e) {
-							console.error(`auto-load ${ id } failed:`, e);
-						}
-					}
-				}
+			for(const t of TRACK_TYPES) {
+				if(radio.isTypeEnabled(t)) await this._loadTypeSections(t);
 			}
 			// Now the universe is seeded. Try to resume the last-played
 			// track. If this is a fresh session (incognito / first visit),
@@ -484,6 +491,10 @@ globalThis.bytebeat = new class {
 		radio.subscribe(ev => {
 			if(ev.type === 'current' || ev.type === 'rating') this._syncNowRating();
 				if(ev.type === 'current' && this.isPlaying) this._startAdvanceTimer();
+			// Mid-session type enable: discover that type's library now,
+			// not at the next reload — otherwise the queue rebuilds over
+			// the old universe and "nothing happens".
+			if(ev.type === 'types' && ev.value) this._loadTypeSections(ev.trackType);
 		});
 		// Global spacebar → next random visualizer preset, gated on no
 		// editable element being focused. Mirrors the macOS CodeRadio

@@ -390,15 +390,15 @@ test('setTypeEnabled toggles + rebuilds queue while shuffle ON', async r => {
 
 test('last enabled type cannot be disabled', async r => {
 	eq(r.setTypeEnabled('Bytebeat', false), false);
-	eq(r.types['Bytebeat'], true);
+	eq(r.types.Bytebeat, true);
 	eq(r.setTypeEnabled('Floatbeat', true), true);
 	eq(r.setTypeEnabled('Bytebeat', false), true);
-	eq(r.types['Bytebeat'], false);
+	eq(r.types.Bytebeat, false);
 	eq(r.setTypeEnabled('Floatbeat', false), false);
-	eq(r.types['Floatbeat'], true);
+	eq(r.types.Floatbeat, true);
 });
 
-test('types persist; legacy partial JSON falls back to defaults', async r => {
+test('types persist; legacy partial JSON falls back to defaults', async () => {
 	storage.set('coderadio.types', '{"Bytebeat":false,"Floatbeat":true}');
 	const r2 = new Radio();
 	eq(r2.types.Bytebeat, false);
@@ -407,7 +407,7 @@ test('types persist; legacy partial JSON falls back to defaults', async r => {
 	eq(r2.types.Funcbeat, false);
 	r2.setTypeEnabled('Funcbeat', true);
 	const saved = JSON.parse(localStorage.getItem('coderadio.types'));
-	deepEq(saved, { 'Bytebeat': false, 'Signed Bytebeat': false, 'Floatbeat': true, 'Funcbeat': true });
+	deepEq(saved, { Bytebeat: false, 'Signed Bytebeat': false, Floatbeat: true, Funcbeat: true });
 });
 
 test('untyped track counts as Bytebeat', async r => {
