@@ -1,6 +1,18 @@
 import { ungzip } from 'pako';
 import { formatBytes } from './utils.mjs';
 
+/// Count the leaf tracks in a parsed library array. Author blocks carry
+/// a `songs` array; any element without one IS a track (medleys nest,
+/// so recurse). Null elements are skipped, not fatal.
+export function countLibraryTracks(libArr) {
+	let n = 0;
+	for(const el of libArr || []) {
+		if(!el) continue;
+		n += Array.isArray(el.songs) ? countLibraryTracks(el.songs) : 1;
+	}
+	return n;
+}
+
 export class Library {
 	constructor() {
 		this.cacheParentElem = null;
