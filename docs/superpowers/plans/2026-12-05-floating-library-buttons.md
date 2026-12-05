@@ -167,10 +167,10 @@ git commit -m "Add floating library shortcut buttons, remove redundant toolbar r
 
 - [ ] **Step 3: Verify + commit**
 
-Run: `npm start` && all three audits green && `npx eslint src/index.mjs` unchanged. (CSS-only + HTML — no lint surface beyond index.html.)
+Run: all three audits green (CSS/HTML-only change — no rebuild needed, `build/` untouched).
 
 ```bash
-git add index.html style.css build/
+git add index.html style.css
 git commit -m "Collapse reference panel fully off-screen; chevron-only handle"
 ```
 
