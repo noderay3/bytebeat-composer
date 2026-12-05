@@ -2006,13 +2006,15 @@ body.compact-mode #library-fabs { display: none; }
 	flex-direction: row;
 	z-index: 100;
 	box-shadow: -4px 0 12px rgba(0, 0, 0, 0.4);
-	transition: width 160ms ease;
+	transition: transform 160ms ease, visibility 0s linear 160ms;
 	width: 560px;
 	max-width: 90vw;
 	border-left: 1px solid var(--ctrl-btn-border);
 }
 
-#legend-panel.is-collapsed { width: 22px; max-width: 22px; }
+/* Collapsed = fully off-screen; the library scrollbar stays unobstructed. */
+#legend-panel.is-collapsed { transform: translateX(100%); visibility: hidden; }
+#legend-panel:not(.is-collapsed) { transition: transform 160ms ease, visibility 0s; }
 #legend-panel.is-collapsed .legend-body { display: none; }
 #legend-panel.is-resizing { transition: none; }
 
@@ -2035,15 +2037,6 @@ body.compact-mode #library-fabs { display: none; }
 .legend-handle:hover {
 	background: var(--ctrl-btn-hover-bg);
 	color: var(--ctrl-btn-hover-color);
-}
-.legend-handle-label {
-	writing-mode: vertical-rl;
-	font: bold 11px sans-serif;
-	color: inherit;
-	pointer-events: none;
-	letter-spacing: 0.5px;
-	text-transform: lowercase;
-	white-space: nowrap;
 }
 .legend-chevron {
 	width: 12px;
