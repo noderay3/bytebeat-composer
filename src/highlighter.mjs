@@ -17,6 +17,7 @@ function byteToColor(v) {
 
 export class Highlighter {
 	constructor() {
+		this.master = true;
 		this.ternary = true;
 		this.shortCircuit = true;
 		this.bitShift = true;
@@ -28,10 +29,21 @@ export class Highlighter {
 	}
 
 	get enabled() {
-		return this.ternary || this.shortCircuit || this.bitShift || this.operatorGlow;
+		return this.master && (
+			this.ternary || this.shortCircuit || this.bitShift || this.operatorGlow
+		);
 	}
 
 	updateCode(code) {
+		// Master off: reset all parse state so re-enabling can't leak
+		// stale ranges, and skip the Lezer parse entirely.
+		if(!this.master) {
+			this.branches = [];
+			this._vals = [];
+			this._evalFn = null;
+			this._lastState = null;
+			return false;
+		}
 		this.branches = [];
 		this._vals = [];
 		this._evalFn = null;
