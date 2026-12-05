@@ -2016,7 +2016,6 @@ body.compact-mode #library-fabs { display: none; }
 #legend-panel.is-collapsed { transform: translateX(100%); visibility: hidden; }
 #legend-panel:not(.is-collapsed) { transition: transform 160ms ease, visibility 0s; }
 #legend-panel.is-collapsed .legend-body { display: none; }
-#legend-panel.is-resizing { transition: none; }
 
 .legend-handle {
 	flex: 0 0 22px;

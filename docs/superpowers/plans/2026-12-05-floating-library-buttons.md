@@ -41,7 +41,12 @@
 - Consumes: `legend.toggle()` (existing instance in `index.mjs` scope).
 - Produces: `#fab-reference`, `#fab-scroll-top`, `#fab-collapse-all` button ids (Task 2 doesn't consume them, but the dispatch cases live beside the legend case being removed).
 
-- [ ] **Step 1: Add the stack in `index.html`** — immediately before `<aside id="legend-panel">`:
+- [ ] **Step 1: Add the stack in `index.html`** — **AMENDED (review fix):** place it
+      *inside* `<main id="content">`, immediately before `</main>` — the original
+      instruction (before `<aside id="legend-panel">`) puts the div outside the
+      delegated click listener's scope (`ui.mainElem`), leaving all three FABs
+      dead. `#content` has no transform/filter/contain, so `position: fixed`
+      stays viewport-relative. Add `role="group"` to the container div:
 
 ```html
 	<div id="library-fabs" aria-label="Library shortcuts">
