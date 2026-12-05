@@ -5,3 +5,5 @@ settings.php
 # pipeline). Our fork commits the rollup output so Cloudflare Pages can
 # serve the repo as-is without a build step.
 _deploy/
+# Per-agent working plan (differs per worktree; never merge it)
+PLAN.md
