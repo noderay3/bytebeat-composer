@@ -158,7 +158,10 @@ export class TrackList {
 				const parent = summary.parentElement;
 				if(parent && parent.tagName === 'DETAILS' && !parent.open) parent.open = true;
 			}
-			this._updateCurrent();
+			// Paint the highlight on the freshly-rendered row — WITHOUT
+			// the auto-scroll: expanding a section for the first time
+			// used to yank the page to the currently playing track.
+			this._updateCurrent(false);
 		}
 	}
 
@@ -286,7 +289,7 @@ export class TrackList {
 		return [...this.universe.values()];
 	}
 
-	_updateCurrent() {
+	_updateCurrent(scroll = true) {
 		const cur = this.radio.currentTrack;
 		document.querySelectorAll('.entry.coderadio-current, .coderadio-track.coderadio-current')
 			.forEach(el => el.classList.remove('coderadio-current'));
@@ -299,6 +302,13 @@ export class TrackList {
 		// they're navigating: Favorites if locked, library entry
 		// otherwise. block:'nearest' means no scroll if already visible
 		// and minimum-distance scroll when off-screen.
+		//
+		// Render paths (library section expanded → mutation observer)
+		// call with scroll=false: painting the highlight is wanted there,
+		// but scrolling — and the ancestor-details force-open it needs —
+		// yanked the page to the current track every time the user
+		// expanded a section for the first time.
+		if(!scroll) return;
 		const favSel = `.coderadio-track[data-fav-key="${ cssEsc(key) }"].coderadio-current`;
 		const libSel = `.entry[data-hash="${ cssEsc(key) }"].coderadio-current`;
 		const target = this.radio.modes.lockFavorites
