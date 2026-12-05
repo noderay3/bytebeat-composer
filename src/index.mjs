@@ -530,11 +530,11 @@ globalThis.bytebeat = new class {
 		const apply = (id, on) => {
 			const el = document.getElementById(id);
 			if(el) el.classList.toggle('is-active', !!on);
+			return el;
 		};
 		apply('control-shuffle',  radio.modes.shuffle);
 		apply('control-lock-fav', radio.modes.lockFavorites);
-		apply('control-curate', radio.modes.curate);
-		const curateBtn = document.getElementById('control-curate');
+		const curateBtn = apply('control-curate', radio.modes.curate);
 		if(curateBtn) {
 			curateBtn.title = radio.modes.curate
 				? 'Curate mode — even shuffle'
