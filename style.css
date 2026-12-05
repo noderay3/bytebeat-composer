@@ -1050,6 +1050,14 @@ button[name="close"] {
 	font-size: var(--font-size);
 }
 
+/* Track count appended to a library header once its section loads. */
+.library-track-count {
+	color: var(--lib-header-color);
+	opacity: 0.65;
+	font-size: calc(var(--font-size) * 0.85);
+	white-space: nowrap;
+}
+
 .loading-error {
 	text-align: center;
 	color: #f92672;

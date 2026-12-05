@@ -246,6 +246,13 @@ export class Library {
 			this.cacheSongs(libArr);
 		}
 		containerElem.insertAdjacentHTML('beforeend', libHTML);
+		// Annotate the header with the track count — success path only,
+		// so a failed load never shows one.
+		const countElem = headerElem.querySelector('.library-track-count');
+		if(!countElem) {
+			headerElem.insertAdjacentHTML('beforeend',
+				` <span class="library-track-count">&middot; ${ countLibraryTracks(libArr) } tracks</span>`);
+		}
 		waitElem.classList.add('hidden');
 	}
 	async onclickRemixLoadButton(elem) {
