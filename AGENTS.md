@@ -4,6 +4,41 @@ Browser-only bytebeat player ("bytebeat-radio"). This directory is the **primary
 workspace** for it. The old macOS CodeRadio app is a separate, legacy project and
 is not developed here.
 
+## Parallel worktrees
+
+This project is developed in two parallel worktrees, each on its own branch, so
+two LLM sessions can work independently on the same task and be compared.
+
+| Worktree | Branch | Owner |
+|---|---|---|
+| `~/opencode/bytebeat-radio` | `main` | integration target; no feature work |
+| `~/opencode/bytebeat-radio-deepseek` | `analysis/deepseek` | DeepSeek session |
+| `~/opencode/bytebeat-radio-fyn` | `analysis/fyn` | local/Fyn session |
+| `~/opencode/bytebeat-radio-integration` (optional) | `analysis/integration` | judge / merge |
+
+Rules:
+
+- A branch can only be checked out in one worktree at a time. Never switch a
+  worktree to a branch that is checked out elsewhere.
+- Each worktree has its own `node_modules`; run `npm install` in each. Do not
+  symlink or share it.
+- Read `PLAN.md` in your worktree before starting. If you are the Fyn session,
+  write your own `PLAN.md`; do not edit another worktree's plan.
+- `PLAN.md` is a local working document; do not commit it (it differs per agent
+  and would conflict on merge).
+- **Never push or merge into `analysis/integration` without asking the human
+  first.** The human or the judge owns integration.
+- Do not push `analysis/deepseek` or `analysis/fyn` unless asked. Keep work local
+  until it is reviewed.
+- Only push `main` after the integration merge is approved.
+- Do not edit or merge `build/` by hand. If a branch changes `src/`, rebuild on
+  the integration branch and commit `build/` there.
+- `analysis/results.json` is generated data. Do not merge two versions;
+  regenerate it on integration.
+- Lab-first: do not change `src/loop-samples.mjs`, `src/track-list.mjs`, or
+  `src/index.mjs` during the analysis lab phase.
+- Commit small, descriptive commits after each task.
+
 ## What ships
 
 This is a fork of [SthephanShinkufag/bytebeat-composer](https://github.com/SthephanShinkufag/bytebeat-composer)
