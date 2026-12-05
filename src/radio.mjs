@@ -34,9 +34,21 @@
 
 const STORAGE_RATINGS = 'coderadio.ratings';
 const STORAGE_MODES   = 'coderadio.modes';
+const STORAGE_TYPES   = 'coderadio.types';
 const STORAGE_LAST    = 'coderadio.lastTrack';
 
 const SHUFFLE_WEIGHT_UP = 3;
+
+/// Track types the radio can filter its shuffle pool by. Display order.
+export const TRACK_TYPES = ['Bytebeat', 'Signed Bytebeat', 'Floatbeat', 'Funcbeat'];
+
+/// Boot/default state: only classic Bytebeat plays until the user opts in.
+const DEFAULT_TYPES = {
+	'Bytebeat': true,
+	'Signed Bytebeat': false,
+	'Floatbeat': false,
+	'Funcbeat': false,
+};
 
 /// trackKey(track) — the canonical identifier used by the rating store.
 /// Prefer the composer's stable `hash` if present; fall back to the code
@@ -51,6 +63,8 @@ export class Radio {
 	constructor() {
 		this.ratings = new Map(); // key → { rating, favorite, track (metadata) }
 		this.modes = { shuffle: false, lockFavorites: false, curate: false };
+		// Which track types the shuffle pool draws from (see TRACK_TYPES).
+		this.types = { ...DEFAULT_TYPES };
 		this.cursor = 0;
 		// Shuffle queue — generated once when shuffle mode is enabled
 		// (or when the active pool changes via lock-favorites). prev/next
@@ -66,6 +80,7 @@ export class Radio {
 		this._universeProvider = () => [];
 		this._loadRatings();
 		this._loadModes();
+		this._loadTypes();
 	}
 
 	/// Plug in a function that returns the array of all currently-known
@@ -190,6 +205,30 @@ export class Radio {
 		this.setMode(field, !this.modes[field]);
 	}
 
+	// --- track types ---------------------------------------------------
+
+	/// Unknown type names are absent from this.types → false, so stray
+	/// modes can never leak into the pool.
+	isTypeEnabled(type) {
+		return !!this.types[type];
+	}
+
+	/// Returns true if applied, false if rejected (unknown type, or
+	/// turning off the last enabled type — an empty pool would leave the
+	/// radio silently silent, which reads as broken).
+	setTypeEnabled(type, on) {
+		if(!(type in this.types)) return false;
+		if(!on) {
+			const othersOn = TRACK_TYPES.some(t => t !== type && this.types[t]);
+			if(!othersOn) return false;
+		}
+		this.types[type] = !!on;
+		this._saveTypes();
+		if(this.modes.shuffle) this._buildShuffleQueue();
+		this._emit({ type: 'types', trackType: type, value: this.types[type] });
+		return true;
+	}
+
 	// --- listing ------------------------------------------------------
 
 	/// Tracks that have been favorited. Pulled from the rating store, so
@@ -270,7 +309,10 @@ export class Radio {
 	}
 
 	_buildShuffleQueue() {
-		const pool = this.getActiveList();
+		// Type filter lives HERE, not in getActiveList — sequential
+		// next/prev and manual selection stay type-agnostic.
+		const pool = this.getActiveList()
+			.filter(t => this.isTypeEnabled(t.mode || 'Bytebeat'));
 		// Weight by duplicating thumbs-up tracks SHUFFLE_WEIGHT_UP times.
 		const queue = [];
 		for(const t of pool) {
@@ -336,6 +378,23 @@ export class Radio {
 	_saveModes() {
 		try {
 			localStorage.setItem(STORAGE_MODES, JSON.stringify(this.modes));
+		} catch(_) {}
+	}
+	_loadTypes() {
+		try {
+			const raw = localStorage.getItem(STORAGE_TYPES);
+			if(!raw) return;
+			const obj = JSON.parse(raw);
+			// Missing keys (legacy JSON, or a type added later) fall back
+			// to defaults instead of being coerced to false.
+			for(const t of TRACK_TYPES) {
+				this.types[t] = (obj && t in obj) ? !!obj[t] : DEFAULT_TYPES[t];
+			}
+		} catch(_) {}
+	}
+	_saveTypes() {
+		try {
+			localStorage.setItem(STORAGE_TYPES, JSON.stringify(this.types));
 		} catch(_) {}
 	}
 	_loadLastTrackKey() {

@@ -348,6 +348,104 @@ test('empty universe: getFavoriteTracks still works (metadata persisted)', async
 	deepEq(favs.map(x => x.hash).sort(), ['A', 'E']);
 });
 
+// --- track-type filter ---------------------------------------------
+
+// Mixed-type universe: 3 Bytebeat, 2 Floatbeat, 1 Funcbeat.
+function makeMixedTracks() {
+	return [
+		{ hash: 'A', code: 'cA', author: 'a1', description: 'alpha', mode: 'Bytebeat', sampleRate: 8000 },
+		{ hash: 'B', code: 'cB', author: 'a2', description: 'bravo', mode: 'Bytebeat', sampleRate: 8000 },
+		{ hash: 'C', code: 'cC', author: 'a3', description: 'charlie', mode: 'Bytebeat', sampleRate: 8000 },
+		{ hash: 'D', code: 'cD', author: 'a4', description: 'delta', mode: 'Floatbeat', sampleRate: 8000 },
+		{ hash: 'E', code: 'cE', author: 'a5', description: 'echo', mode: 'Floatbeat', sampleRate: 8000 },
+		{ hash: 'F', code: 'cF', author: 'a6', description: 'foxtrot', mode: 'Funcbeat', sampleRate: 8000 }
+	];
+}
+
+test('types default: only Bytebeat enabled; shuffle queue filtered', async r => {
+	eq(r.types.Bytebeat, true);
+	eq(r.types['Signed Bytebeat'], false);
+	eq(r.types.Floatbeat, false);
+	eq(r.types.Funcbeat, false);
+	r.setUniverseProvider(makeMixedTracks);
+	r.setMode('shuffle', true);
+	eq(r.shuffledQueue.length, 3);
+	deepEq([...new Set(r.shuffledQueue.map(t => t.mode))], ['Bytebeat']);
+});
+
+test('setTypeEnabled toggles + rebuilds queue while shuffle ON', async r => {
+	const events = [];
+	r.subscribe(ev => { if(ev.type === 'types') events.push(ev); });
+	r.setUniverseProvider(makeMixedTracks);
+	r.setMode('shuffle', true);
+	eq(r.setTypeEnabled('Floatbeat', true), true);
+	deepEq([...new Set(r.shuffledQueue.map(t => t.mode))].sort(), ['Bytebeat', 'Floatbeat']);
+	eq(r.shuffledQueue.some(t => t.mode === 'Funcbeat'), false);
+	eq(r.setTypeEnabled('Floatbeat', false), true);
+	deepEq([...new Set(r.shuffledQueue.map(t => t.mode))], ['Bytebeat']);
+	eq(events.length, 2);
+	deepEq(events[0], { type: 'types', trackType: 'Floatbeat', value: true });
+	deepEq(events[1], { type: 'types', trackType: 'Floatbeat', value: false });
+});
+
+test('last enabled type cannot be disabled', async r => {
+	eq(r.setTypeEnabled('Bytebeat', false), false);
+	eq(r.types['Bytebeat'], true);
+	eq(r.setTypeEnabled('Floatbeat', true), true);
+	eq(r.setTypeEnabled('Bytebeat', false), true);
+	eq(r.types['Bytebeat'], false);
+	eq(r.setTypeEnabled('Floatbeat', false), false);
+	eq(r.types['Floatbeat'], true);
+});
+
+test('types persist; legacy partial JSON falls back to defaults', async r => {
+	storage.set('coderadio.types', '{"Bytebeat":false,"Floatbeat":true}');
+	const r2 = new Radio();
+	eq(r2.types.Bytebeat, false);
+	eq(r2.types.Floatbeat, true);
+	eq(r2.types['Signed Bytebeat'], false);
+	eq(r2.types.Funcbeat, false);
+	r2.setTypeEnabled('Funcbeat', true);
+	const saved = JSON.parse(localStorage.getItem('coderadio.types'));
+	deepEq(saved, { 'Bytebeat': false, 'Signed Bytebeat': false, 'Floatbeat': true, 'Funcbeat': true });
+});
+
+test('untyped track counts as Bytebeat', async r => {
+	const tracks = [
+		{ hash: 'A', code: 'cA', author: 'a1', description: 'alpha', sampleRate: 8000 },
+		{ hash: 'D', code: 'cD', author: 'a4', description: 'delta', mode: 'Floatbeat', sampleRate: 8000 }
+	];
+	r.setUniverseProvider(() => tracks);
+	r.setMode('shuffle', true);
+	eq(r.shuffledQueue.length, 1);
+	eq(r.shuffledQueue[0].hash, 'A');
+	// Bytebeat alone can't be disabled (last-type guard) — enable
+	// Floatbeat first, then disabling Bytebeat drops the untyped track.
+	r.setTypeEnabled('Floatbeat', true);
+	r.setTypeEnabled('Bytebeat', false);
+	deepEq(r.shuffledQueue.map(t => t.hash), ['D']);
+});
+
+test('type filter does not touch sequential next()', async r => {
+	r.setUniverseProvider(makeMixedTracks);
+	// Walk the whole pool sequentially with Floatbeat disabled.
+	const seen = new Set();
+	for(let i = 0; i < 6; i++) seen.add(r.next().hash);
+	deepEq([...seen].sort(), ['A', 'B', 'C', 'D', 'E', 'F']);
+});
+
+test('lock-favorites composes with type filter', async r => {
+	r.setUniverseProvider(makeMixedTracks);
+	r.setRating({ hash: 'D', code: 'cD', mode: 'Floatbeat' }, 'up');
+	r.toggleFavorite({ hash: 'D', code: 'cD', mode: 'Floatbeat' });
+	r.setMode('lockFavorites', true);
+	r.setMode('shuffle', true);
+	eq(r.shuffledQueue.length, 0);
+	r.setTypeEnabled('Floatbeat', true);
+	// 👍 weighting triples the single favorite — dedup to assert content.
+	deepEq([...new Set(r.shuffledQueue.map(t => t.hash))], ['D']);
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();
