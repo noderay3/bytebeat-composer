@@ -1953,6 +1953,48 @@ button[name="close"] {
  * Reuses the fixed-right slide-out shell + chevron handle + resizer
  * pattern from the explorer; only the inner content is different.
  * ============================================================ */
+/* Floating library shortcuts — reference, scroll-top, collapse-all.
+   Offset clear of the library scrollbar; hidden in compact mode. */
+#library-fabs {
+	position: fixed;
+	right: 28px;
+	bottom: 24px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	z-index: 90;
+}
+.library-fab {
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	border: 1px solid var(--ctrl-btn-border);
+	background: rgba(255, 255, 255, 0.06);
+	color: var(--ctrl-btn-color);
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+}
+.library-fab svg {
+	width: 18px;
+	height: 18px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: 0.7;
+	transition: opacity 120ms ease;
+}
+.library-fab:hover {
+	background: var(--ctrl-btn-hover-bg);
+	color: var(--ctrl-btn-hover-color);
+}
+.library-fab:hover svg { opacity: 1; }
+body.compact-mode #library-fabs { display: none; }
+
 #legend-panel {
 	position: fixed;
 	top: 0;

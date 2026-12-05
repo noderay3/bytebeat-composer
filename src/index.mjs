@@ -182,9 +182,17 @@ globalThis.bytebeat = new class {
 			case 'control-counter':
 			case 'control-pause': this.playbackToggle(false); break;
 			case 'control-expand': ui.expandEditor(); break;
-			case 'control-legend':
-			case 'legend-handle':
+			case 'fab-reference':
 				legend.toggle();
+				break;
+			case 'fab-scroll-top': {
+				const scroller = document.getElementById('container-scroll');
+				if(scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+				break;
+			}
+			case 'fab-collapse-all':
+				document.querySelectorAll('details.library-content[open]')
+					.forEach(d => (d.open = false));
 				break;
 			case 'control-link': ui.copyLink(); break;
 			case 'control-play-backward': this.playbackToggle(true, true, -1); break;

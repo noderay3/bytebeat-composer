@@ -9,15 +9,15 @@
 	<title>Bytebeat radio · 7ccba10</title>
 	<link rel="canonical" href="https://dollchan.net/bytebeat/">
 	<link rel="shortcut icon" href="favicon.png">
-	<link rel="stylesheet" type="text/css" href="style.css?version=2026120501">
-	<link rel="modulepreload" href="./build/audio-processor.mjs?version=2026120501">
+	<link rel="stylesheet" type="text/css" href="style.css?version=2026120502">
+	<link rel="modulepreload" href="./build/audio-processor.mjs?version=2026120502">
 	<!-- Butterchurn (Milkdrop visualizer) — UMD bundles. Loaded before our
 	     main bundle so window.butterchurn / window.butterchurnPresetsMinimal
 	     are available when src/visualizer.mjs runs. -->
 	<script src="./vendor/butterchurn.min.js"></script>
 	<script src="./vendor/butterchurnPresetsMinimal.min.js"></script>
-	<script type="module" async src="./build/index.js?version=2026120501"></script>
-	<script src="./build/theme.js?version=2026120501"></script>
+	<script type="module" async src="./build/index.js?version=2026120502"></script>
+	<script src="./build/theme.js?version=2026120502"></script>
 </head>
 <body>
 	<canvas id="coderadio-viz-canvas" aria-label="Visualizer background"></canvas>
@@ -321,7 +321,6 @@
 					<button id="control-expand" class="control-button" title="Expand the code editor">
 						<svg><use xlink:href="#symbol-expand"></use></svg>
 					</button>
-					<button id="control-legend" class="control-button" title="Open bytebeat reference">ref</button>
 					<span id="control-codesize" class="control-text" title="Code size in bytes"></span>
 				</div>
 				<div class="controls-group coderadio-controls">
@@ -559,6 +558,26 @@
 		</section>
 	</main>
 
+	<div id="library-fabs" aria-label="Library shortcuts">
+		<button id="fab-reference" class="library-fab" title="Bytebeat reference" aria-label="Toggle bytebeat reference panel">
+			<svg viewBox="0 0 16 16" aria-hidden="true">
+				<path d="M4 1.5h5.5L13 5v9.5H4z" />
+				<path d="M9.5 1.5V5H13" />
+				<path d="M6 8h4M6 10.5h4" />
+			</svg>
+		</button>
+		<button id="fab-scroll-top" class="library-fab" title="Scroll to top" aria-label="Scroll library to top">
+			<svg viewBox="0 0 16 16" aria-hidden="true">
+				<path d="M3 10l5-5 5 5" />
+			</svg>
+		</button>
+		<button id="fab-collapse-all" class="library-fab" title="Collapse all sections" aria-label="Collapse all library sections">
+			<svg viewBox="0 0 16 16" aria-hidden="true">
+				<path d="M3 8.5l5-5 5 5" />
+				<path d="M3 13l5-5 5 5" />
+			</svg>
+		</button>
+	</div>
 	<aside id="legend-panel" class="legend-panel is-collapsed" aria-label="Bytebeat reference">
 		<button id="legend-handle" class="legend-handle" title="Open bytebeat reference" aria-label="Toggle reference panel">
 			<svg class="legend-chevron" viewBox="0 0 16 24" aria-hidden="true">
