@@ -199,6 +199,10 @@ globalThis.bytebeat = new class {
 				radio.toggleMode('lockFavorites');
 				this._syncRadioToolbar();
 				break;
+			case 'control-curate':
+				radio.toggleMode('curate');
+				this._syncRadioToolbar();
+				break;
 			case 'control-viz': visualizer.toggle(); break;
 			case 'control-viz-next': visualizer.nextPreset(); break;
 			case 'control-viz-auto': visualizer.toggleAutoChange(); break;
@@ -529,6 +533,13 @@ globalThis.bytebeat = new class {
 		};
 		apply('control-shuffle',  radio.modes.shuffle);
 		apply('control-lock-fav', radio.modes.lockFavorites);
+		apply('control-curate', radio.modes.curate);
+		const curateBtn = document.getElementById('control-curate');
+		if(curateBtn) {
+			curateBtn.title = radio.modes.curate
+				? 'Curate mode — even shuffle'
+				: 'Curate mode — 👍 tracks play 3×';
+		}
 		ui.initElements();
 		scope.initElements();
 		library.initElements();
