@@ -22,6 +22,7 @@
 //   plays in that mode.)
 // - 👍 thumbs up: weighted 3× more likely in shuffle (when
 //   lock-favorites is OFF).
+// - 🧑‍🍳 curate mode: when ON, the 👍 3× weighting is disabled (even shuffle).
 // - ⭐ favorite: track appears in the favorites list. When
 //   lock-favorites is ON, only favorited tracks play in their saved
 //   order; thumbs ratings are ignored entirely.
@@ -49,7 +50,7 @@ export function trackKey(track) {
 export class Radio {
 	constructor() {
 		this.ratings = new Map(); // key → { rating, favorite, track (metadata) }
-		this.modes = { shuffle: false, lockFavorites: false };
+		this.modes = { shuffle: false, lockFavorites: false, curate: false };
 		this.cursor = 0;
 		// Shuffle queue — generated once when shuffle mode is enabled
 		// (or when the active pool changes via lock-favorites). prev/next
@@ -176,10 +177,12 @@ export class Radio {
 		this._saveModes();
 		// Rebuild the shuffle queue whenever the pool composition or the
 		// mode itself changes meaningfully — fresh enable of shuffle, or
-		// a lock-favorites flip while shuffle is on.
+		// a lock-favorites or curate flip while shuffle is on.
 		const needsRebuild =
 			(field === 'shuffle' && !before.shuffle && this.modes.shuffle) ||
-			(field === 'lockFavorites' && this.modes.shuffle && before.lockFavorites !== this.modes.lockFavorites);
+			(field === 'lockFavorites' && this.modes.shuffle &&
+				before.lockFavorites !== this.modes.lockFavorites) ||
+			(field === 'curate' && this.modes.shuffle && before.curate !== this.modes.curate);
 		if(needsRebuild) this._buildShuffleQueue();
 		this._emit({ type: 'mode', field, value: this.modes[field] });
 	}
@@ -271,7 +274,8 @@ export class Radio {
 		// Weight by duplicating thumbs-up tracks SHUFFLE_WEIGHT_UP times.
 		const queue = [];
 		for(const t of pool) {
-			const w = this.getRating(trackKey(t)).rating === 'up' ? SHUFFLE_WEIGHT_UP : 1;
+			const up = this.getRating(trackKey(t)).rating === 'up';
+			const w = !this.modes.curate && up ? SHUFFLE_WEIGHT_UP : 1;
 			for(let i = 0; i < w; i++) queue.push(t);
 		}
 		// Fisher-Yates shuffle (in place).
@@ -323,8 +327,9 @@ export class Radio {
 			const obj = JSON.parse(raw);
 			// Defensive — drop unknown fields (e.g. the removed `repeat` flag).
 			this.modes = {
-				shuffle:       !!obj.shuffle,
+				shuffle: !!obj.shuffle,
 				lockFavorites: !!obj.lockFavorites,
+				curate: !!obj.curate
 			};
 		} catch(_) {}
 	}

@@ -238,6 +238,48 @@ test('shuffle weight: 👍 is ~3× more likely than unrated', async (r, t) => {
 		`weighted shuffle: expected P(A) ~ 0.375, got ${ pA.toFixed(3) }`);
 });
 
+test('curate mode: 👍 plays 1× — even shuffle', async (r, t) => {
+	r.setRating(t[0], 'up');
+	r.setMode('curate', true);
+	r.setMode('shuffle', true);
+	eq(r.shuffledQueue.length, t.length, 'queue is flat — no 3× duplication');
+	const counts = new Map(t.map(x => [x.hash, 0]));
+	for(let i = 0; i < r.shuffledQueue.length; i++) {
+		const h = r.next().hash;
+		counts.set(h, counts.get(h) + 1);
+	}
+	for(const x of t) eq(counts.get(x.hash), 1, `${ x.hash } plays exactly once`);
+	// phase 2: curate + lock-favorites → uniform among favorites only
+	r.toggleFavorite(t[1]);
+	r.toggleFavorite(t[3]);
+	r.setMode('lockFavorites', true);
+	eq(r.shuffledQueue.length, 2, 'favorites-only pool stays flat');
+});
+
+test('toggling curate rebuilds the running shuffle queue', async (r, t) => {
+	r.setRating(t[0], 'up');
+	r.setMode('shuffle', true);
+	eq(r.shuffledQueue.length, t.length + 2, 'weighted queue: 👍 duplicated 3×');
+	r.setMode('curate', true);
+	eq(r.shuffledQueue.length, t.length, 'curate ON rebuilds flat');
+	r.setMode('curate', false);
+	eq(r.shuffledQueue.length, t.length + 2, 'curate OFF restores weighting');
+	r.setMode('shuffle', false);
+	r.setMode('curate', true);
+	r.setMode('shuffle', true);
+	eq(r.shuffledQueue.length, t.length, 'flat after re-enable following an OFF-state flip');
+});
+
+test('curate persists; legacy modes JSON loads weighted', async (r) => {
+	r.setMode('curate', true);
+	const r2 = new Radio();
+	eq(r2.modes.curate, true, 'curate survives a reload');
+	storage.set('coderadio.modes', JSON.stringify({ shuffle: true, lockFavorites: false }));
+	const r3 = new Radio();
+	eq(r3.modes.curate, false, 'legacy JSON without curate → weighted default');
+	eq(r3.modes.shuffle, true);
+});
+
 test('lock-favorites + shuffle stays in favorites', async (r, t) => {
 	r.toggleFavorite(t[1]);
 	r.toggleFavorite(t[3]);
