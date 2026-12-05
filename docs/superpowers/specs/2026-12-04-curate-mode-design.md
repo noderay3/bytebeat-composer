@@ -58,6 +58,17 @@ wants the mode visible at a glance so they remember they're in it.
     the queue; mode survives persistence round-trip.
   - Existing 3× test unchanged (default OFF).
 
+## Deferred minors (from final review 2026-12-05)
+
+- 🔀 tooltip said "weighted-random next" unconditionally — FIXED in 689d32f
+  (tooltip now "Shuffle", help row neutralized).
+- `apply()` could return the element to drop a duplicate `getElementById` —
+  FIXED in 689d32f.
+- Remaining follow-ups: dynamic 🔀 tooltip that reflects curate state
+  (dropped in favor of neutral wording); accessibility pass on the toolbar
+  (`aria-pressed`/`aria-label`, whole toolbar lacks them); curate flip while
+  👍'ing mid-session still doesn't re-weight a running queue (pre-existing).
+
 ## Builder's calls (correctable)
 
 - Emoji: 🧑‍🍳 (gender-neutral cook; swap to 👨‍🍳 if it renders poorly).
