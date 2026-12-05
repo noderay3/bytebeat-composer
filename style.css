@@ -2804,6 +2804,32 @@ html.cat-active .cm-gutters {
 	line-height: 1.45;
 }
 
+/* Track-type checkboxes — inline row inside a settings card. */
+.coderadio-type-checks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 18px;
+	margin-top: 10px;
+}
+.coderadio-type-checks label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: #dfe5ec;
+	font-size: 13px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.coderadio-type-checks input {
+	accent-color: #2e8b57;
+	cursor: pointer;
+}
+.coderadio-type-hint {
+	margin: 8px 0 0;
+	color: #ffb84d;
+	font-size: 12px;
+}
+
 /* Toggle switch — compact iOS-style slider. */
 .coderadio-switch {
 	position: relative;
