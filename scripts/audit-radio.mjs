@@ -270,7 +270,7 @@ test('toggling curate rebuilds the running shuffle queue', async (r, t) => {
 	eq(r.shuffledQueue.length, t.length, 'flat after re-enable following an OFF-state flip');
 });
 
-test('curate persists; legacy modes JSON loads weighted', async (r) => {
+test('curate persists; legacy modes JSON loads weighted', async r => {
 	r.setMode('curate', true);
 	const r2 = new Radio();
 	eq(r2.modes.curate, true, 'curate survives a reload');
