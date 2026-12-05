@@ -9,15 +9,15 @@
 	<title>Bytebeat radio · 7ccba10</title>
 	<link rel="canonical" href="https://dollchan.net/bytebeat/">
 	<link rel="shortcut icon" href="favicon.png">
-	<link rel="stylesheet" type="text/css" href="style.css?version=2026120502">
-	<link rel="modulepreload" href="./build/audio-processor.mjs?version=2026120502">
+	<link rel="stylesheet" type="text/css" href="style.css?version=2026120503">
+	<link rel="modulepreload" href="./build/audio-processor.mjs?version=2026120503">
 	<!-- Butterchurn (Milkdrop visualizer) — UMD bundles. Loaded before our
 	     main bundle so window.butterchurn / window.butterchurnPresetsMinimal
 	     are available when src/visualizer.mjs runs. -->
 	<script src="./vendor/butterchurn.min.js"></script>
 	<script src="./vendor/butterchurnPresetsMinimal.min.js"></script>
-	<script type="module" async src="./build/index.js?version=2026120502"></script>
-	<script src="./build/theme.js?version=2026120502"></script>
+	<script type="module" async src="./build/index.js?version=2026120503"></script>
+	<script src="./build/theme.js?version=2026120503"></script>
 </head>
 <body>
 	<canvas id="coderadio-viz-canvas" aria-label="Visualizer background"></canvas>
@@ -105,44 +105,42 @@
 					<p class="coderadio-setting-desc">Hide the composer's editor and controls, leaving just the radio toolbar and visualizer. Same as the 🎛 button.</p>
 				</div>
 			</div>
-				<div class="coderadio-setting">
-					<label class="coderadio-switch">
-						<input type="checkbox" id="setting-hl-ternary" checked>
-						<span class="coderadio-switch-slider"></span>
-					</label>
+			<div class="coderadio-setting">
+				<label class="coderadio-switch">
+					<input type="checkbox" id="setting-hl-master" checked>
+					<span class="coderadio-switch-slider"></span>
+				</label>
+				<div class="coderadio-setting-text">
+					<p class="coderadio-setting-title">Code highlighting</p>
+					<p class="coderadio-setting-desc">Master switch for all live code highlighting. Individual modes below keep their settings.</p>
+				</div>
+			</div>
+				<div class="coderadio-setting coderadio-hl-mode">
+					<input type="checkbox" id="setting-hl-ternary" checked>
 					<div class="coderadio-setting-text">
 						<p class="coderadio-setting-title">Highlight: Ternary branches</p>
-						<p class="coderadio-setting-desc">Outline the active branch of each <code>?:</code> expression — green for true, blue for false.</p>
+						<p class="coderadio-setting-desc">While playing, each <code>condition ? a : b</code> shows a diagonal-stripe highlight behind the branch currently sounding — green when the condition is true, blue when false. Follows the music live.</p>
 					</div>
 				</div>
-				<div class="coderadio-setting">
-					<label class="coderadio-switch">
-						<input type="checkbox" id="setting-hl-shortcircuit" checked>
-						<span class="coderadio-switch-slider"></span>
-					</label>
+				<div class="coderadio-setting coderadio-hl-mode">
+					<input type="checkbox" id="setting-hl-shortcircuit" checked>
 					<div class="coderadio-setting-text">
 						<p class="coderadio-setting-title">Highlight: Short-circuit logic</p>
-						<p class="coderadio-setting-desc">Glow the right side of <code>&amp;&amp;</code> and <code>||</code> when itʼs actually evaluated.</p>
+						<p class="coderadio-setting-desc">Highlights the right-hand side of <code>&amp;&amp;</code> / <code>||</code> only at the moments it's actually evaluated — green after <code>&amp;&amp;</code> (left side was true), blue after <code>||</code> (left side was false).</p>
 					</div>
 				</div>
-				<div class="coderadio-setting">
-					<label class="coderadio-switch">
-						<input type="checkbox" id="setting-hl-bitshift" checked>
-						<span class="coderadio-switch-slider"></span>
-					</label>
+				<div class="coderadio-setting coderadio-hl-mode">
+					<input type="checkbox" id="setting-hl-bitshift" checked>
 					<div class="coderadio-setting-text">
 						<p class="coderadio-setting-title">Highlight: Bit-shift pulse</p>
-						<p class="coderadio-setting-desc">Pulse the shift amount in <code>t&gt;&gt;N</code> gold at the rate of the shifted bit.</p>
+						<p class="coderadio-setting-desc">In expressions like <code>t &gt;&gt; 3</code>, the shift amount pulses gold in time with the bit it selects — the blink rate reflects how that shift drives the rhythm.</p>
 					</div>
 				</div>
-				<div class="coderadio-setting">
-					<label class="coderadio-switch">
-						<input type="checkbox" id="setting-hl-opglow" checked>
-						<span class="coderadio-switch-slider"></span>
-					</label>
+				<div class="coderadio-setting coderadio-hl-mode">
+					<input type="checkbox" id="setting-hl-opglow" checked>
 					<div class="coderadio-setting-text">
 						<p class="coderadio-setting-title">Highlight: Operator glow</p>
-						<p class="coderadio-setting-desc">Color operators and numbers by their byte value at the current sample — cool blue (0) through green (128) to warm red (255).</p>
+						<p class="coderadio-setting-desc">Operators and numbers get a soft background glow colored by the byte value they produce at the current sample — cool blue near 0, green near 128, warm red near 255.</p>
 					</div>
 				</div>
 				<div class="coderadio-setting">

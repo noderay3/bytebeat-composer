@@ -2872,6 +2872,21 @@ html.cat-active .cm-gutters {
 	font-size: 12px;
 }
 
+/* Highlight per-mode toggles — plain checkboxes; greyed while the
+   master switch is off (state preserved underneath). */
+.coderadio-hl-mode > input[type="checkbox"] {
+	accent-color: #2e8b57;
+	cursor: pointer;
+	margin-top: 3px;
+	flex: 0 0 auto;
+}
+.coderadio-hl-disabled {
+	opacity: 0.45;
+}
+.coderadio-hl-disabled > input[type="checkbox"] {
+	cursor: not-allowed;
+}
+
 /* Toggle switch — compact iOS-style slider. */
 .coderadio-switch {
 	position: relative;

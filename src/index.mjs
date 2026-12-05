@@ -396,6 +396,10 @@ globalThis.bytebeat = new class {
 		// Live code highlighting — per-mode toggles, all default on.
 		(function loadHighlightSettings() {
 			try {
+				const saved = localStorage.getItem('coderadio.hlMaster');
+				highlighter.master = saved === null ? true : saved === '1';
+			} catch { highlighter.master = true; }
+			try {
 				const saved = localStorage.getItem('coderadio.hlTernary');
 				highlighter.ternary = saved === null ? true : saved === '1';
 			} catch { highlighter.ternary = true; }
@@ -732,6 +736,21 @@ globalThis.bytebeat = new class {
 		midi.setVirtualNotes([]);
 		this._syncMidiRatio();
 	}
+	/// Master highlight toggle's grey-out: the per-mode checkboxes keep
+	/// their state but can't be changed while the master is off.
+	_setHlSubEnabled(on) {
+		const ids = [
+			'setting-hl-ternary', 'setting-hl-shortcircuit',
+			'setting-hl-bitshift', 'setting-hl-opglow'
+		];
+		for(const id of ids) {
+			const input = document.getElementById(id);
+			if(!input) continue;
+			input.disabled = !on;
+			const card = input.closest('.coderadio-setting');
+			if(card) card.classList.toggle('coderadio-hl-disabled', !on);
+		}
+	}
 		_setupSettingsModal() {
 			if(this._settingsModalReady) return;
 			this._settingsModalReady = true;
@@ -774,6 +793,20 @@ globalThis.bytebeat = new class {
 					if (cp.checked && this.isPlaying) this._startAdvanceTimer();
 					else if (!cp.checked) this._clearAdvanceTimer();
 				});
+			}
+			// Live code highlighting — master switch gates every mode;
+			// per-mode toggles keep their own state underneath it.
+			const hlMaster = document.getElementById('setting-hl-master');
+			if(hlMaster) {
+				hlMaster.checked = highlighter.master;
+				hlMaster.addEventListener('change', () => {
+					highlighter.master = hlMaster.checked;
+					try {
+						localStorage.setItem('coderadio.hlMaster', hlMaster.checked ? '1' : '0');
+					} catch(_) {}
+					this._setHlSubEnabled(hlMaster.checked);
+				});
+				this._setHlSubEnabled(highlighter.master);
 			}
 			// Live code highlighting — per-mode toggles
 			const hlTernary = document.getElementById('setting-hl-ternary');
@@ -891,6 +924,8 @@ globalThis.bytebeat = new class {
 			const compact = document.getElementById('setting-compact');
 			if(compact) compact.checked = document.body.classList.contains('compact-mode');
 			// Live code highlighting
+			const hlMaster = document.getElementById('setting-hl-master');
+			if(hlMaster) hlMaster.checked = highlighter.master;
 			const hlTernary = document.getElementById('setting-hl-ternary');
 			if(hlTernary) hlTernary.checked = highlighter.ternary;
 			const hlSC = document.getElementById('setting-hl-shortcircuit');
@@ -899,6 +934,7 @@ globalThis.bytebeat = new class {
 			if(hlShift) hlShift.checked = highlighter.bitShift;
 			const hlGlow = document.getElementById('setting-hl-opglow');
 			if(hlGlow) hlGlow.checked = highlighter.operatorGlow;
+			this._setHlSubEnabled(highlighter.master);
 			// Continuous Play
 			const cp = document.getElementById('setting-continuous-play');
 			if(cp) cp.checked = this.continuousPlay;
