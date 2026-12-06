@@ -186,9 +186,12 @@ function lcgBytes(n, seed = 1) {
 	return out;
 }
 
-check('loop detector: 0..99 ×20 → LOOP 100, firstSeenAt 0', () => {
+check('loop detector: 0..99 repeated → LOOP 100, firstSeenAt 0', () => {
 	const ld = createLoopDetector(resolveConfig({}, 8000));
-	feed(ld, Uint8Array.from({ length: 2000 }, (_, i) => i % 100));
+	// 4 s of samples: the detector requires the verified region to cover
+	// max(loopMinRepeats·p, 4·SR) before firing — 2000 samples cannot
+	// produce trustworthy evidence for any claim.
+	feed(ld, Uint8Array.from({ length: 40000 }, (_, i) => i % 100));
 	const v = ld.verdict();
 	ok(v && v.kind === 'LOOP', 'no LOOP verdict');
 	eq(v.periodSamples, 100, 'periodSamples');
@@ -197,7 +200,7 @@ check('loop detector: 0..99 ×20 → LOOP 100, firstSeenAt 0', () => {
 
 check('loop detector: period-64 signal reduces to 64', () => {
 	const ld = createLoopDetector(resolveConfig({}, 8000));
-	feed(ld, Uint8Array.from({ length: 2560 }, (_, i) => i % 64));
+	feed(ld, Uint8Array.from({ length: 40000 }, (_, i) => i % 64));
 	const v = ld.verdict();
 	ok(v && v.kind === 'LOOP', 'no LOOP verdict');
 	eq(v.periodSamples, 64, 'periodSamples');
@@ -522,6 +525,15 @@ check('analyze: drifting signal not fooled by short-region coincidence', async (
 	const r = await analyzeTrack(track, resolveConfig({}, 8000));
 	ok(r.verdict.kind === 'LOOP', `verdict ${ r.verdict.kind }`);
 	eq(r.verdict.periodSamples, 65536, `periodSamples ${ r.verdict.periodSamples }`);
+});
+
+check('analyze: slow-drift track does not fire a shallow LOOP', async () => {
+	// Regression: looks 4096-periodic for ~14k samples, then drifts —
+	// a claim verified over less than 4 s must not fire.
+	const track = mkTrack('t*((t>>10|t%16*t>>5)&8*t>>10&18)');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	ok(r.verdict.kind !== 'LOOP' || r.verdict.periodSamples > 4096,
+		`false shallow LOOP: ${ JSON.stringify(r.verdict) }`);
 });
 
 // --- report --------------------------------------------------------

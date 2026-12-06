@@ -15,6 +15,7 @@
 const EARLY_CHECKPOINTS = 8;   // search every window for the first 8
 const MAX_MATCHES = 64;        // needle matches tried per offset per search
 const NEEDLE_MAX = 512;        // short needle: indexOf cost scales with it
+const MIN_VERIFY_SEC = 4;      // fire-time evidence floor, in seconds
 
 function createLoopDetector(config) {
 	const { windowSize: W, maxSamples, loopMinPeriod, loopMinRepeats, sampleRate: SR } = config;
@@ -74,12 +75,16 @@ function createLoopDetector(config) {
 				const p = idx - O;
 				// Pre-filter: candidates below loopMinPeriod always reduce
 				// below it (divisors only shrink) — skip without verify.
-				// loopMinRepeats + 1 occurrences: the verified region
-				// [O, len-p) must hold ≥ loopMinRepeats comparison
-				// periods. (N-O) ≥ loopMinRepeats*p would leave only ONE
-				// — a drifting signal can coincide over a single period
-				// (ff248613 false LOOP at 8192, true 65536).
-				if(p >= loopMinPeriod && (N - O) >= (loopMinRepeats + 1) * p && verify(p, O)) {
+				// Evidence floor: the verified region [O, len-p) must
+				// cover ≥ loopMinRepeats comparison periods AND ≥ 4 s of
+				// audio — drifting signals (hierarchical bytebeats with
+				// slow terms) coincide over a few periods, then diverge.
+				// 26/119 LOOP verdicts in the first sample were false
+				// with region ≥ 2p alone; the seconds-based floor plus
+				// checkpoint re-verification caught all 26 in simulation.
+				if(p >= loopMinPeriod &&
+					(N - O) >= p + Math.max(loopMinRepeats * p, MIN_VERIFY_SEC * SR) &&
+					verify(p, O)) {
 					const best = reduce(p, O);
 					if(best >= loopMinPeriod) {
 						// Fires immediately but UNCONFIRMED — a drifting
