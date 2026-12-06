@@ -25,4 +25,14 @@ export default [{
 		sourcemap: true
 	},
 	plugins: [nodeResolve(), terser()]
+}, {
+	// Analysis page bundle — the deploy excludes src/, so the review UI
+	// must ship from build/ like everything else.
+	input: './src/analysis-ui.mjs',
+	output: {
+		file: './build/analysis-ui.js',
+		format: 'es',
+		sourcemap: true
+	},
+	plugins: [terser()]
 }];
