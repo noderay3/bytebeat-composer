@@ -45,6 +45,10 @@ export function loadAllTracks(libDir = 'data/library', songsDir = null) {
 	const tracks = [];
 	const seen = new Set();
 	const files = readdirSync(libDir).filter(f => f.endsWith('.gz'));
+	// all.gz is a superset of the other buckets — load it LAST so
+	// first-wins dedup keeps the specific-bucket occurrence (real
+	// bucket metadata; --tracks <bucket> filtering works).
+	files.sort((a, b) => (a === 'all.gz') - (b === 'all.gz'));
 	for(const file of files) {
 		const bucket = file.replace('.gz', '');
 		const arr = JSON.parse(gunzipSync(readFileSync(join(libDir, file))).toString('utf8'));
