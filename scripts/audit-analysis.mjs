@@ -250,6 +250,53 @@ check('constant-run: LCG aperiodic → null', () => {
 	eq(cd.verdict(), null, 'false CUTOFF on aperiodic input');
 });
 
+// --- Symbolic ------------------------------------------------------
+
+const SYMBOLIC_PATH = resolve(__dirname, '../src/analysis/symbolic.mjs');
+const { provePeriod } = await import(SYMBOLIC_PATH);
+
+check('symbolic: t & 255 → 256', () => {
+	eq(provePeriod('t & 255').period, 256, 'mask period');
+});
+
+check('symbolic: t % 100 → 100 (constant modulus, not bits heuristic)', () => {
+	eq(provePeriod('t % 100').period, 100, 'modulus period');
+});
+
+check('symbolic: t * (t >> 5 | t >> 8) → 2**32', () => {
+	eq(provePeriod('t * (t >> 5 | t >> 8)').period, 2 ** 32, 'full-width period');
+});
+
+check('symbolic: 0 → 1 (constant)', () => {
+	eq(provePeriod('0').period, 1, 'constant period');
+});
+
+check('symbolic: sin(t) → null (Math.*)', () => {
+	eq(provePeriod('sin(t)'), null, 'Math.* must not prove');
+});
+
+check('symbolic: t < 500 ? t : 0 → non-null (2**32; CUTOFF proving is Phase 3)', () => {
+	const r = provePeriod('t < 500 ? t : 0');
+	ok(r !== null, 'conditional returned null');
+	eq(r.period, 2 ** 32, 'conditional period');
+});
+
+check('symbolic: this.x = 1, t → null (stateful)', () => {
+	eq(provePeriod('this.x = 1, t'), null, 'stateful must not prove');
+});
+
+check('symbolic: ((( → null (parse error)', () => {
+	eq(provePeriod('((('), null, 'parse error must not throw');
+});
+
+check('symbolic: mixed % and unwrapped t → null (unsound to prove)', () => {
+	eq(provePeriod('(t % 100) + (t >> 2)'), null, 'mixed t-dependence must not prove');
+});
+
+check('symbolic: (t % 100) + (t % 7) → lcm 700', () => {
+	eq(provePeriod('(t % 100) + (t % 7)').period, 700, 'lcm of moduli');
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();
