@@ -14,6 +14,7 @@
 		th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #1c1c1c; white-space: nowrap; }
 		th { color: #8b93a0; position: sticky; top: 0; background: #0a0a0a; }
 		td.code { font-family: Menlo, monospace; color: #8b93a0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+		td.icon { font-size: 15px; cursor: help; }
 		td.num { text-align: right; font-variant-numeric: tabular-nums; }
 		.match-ok { color: #2e8b57; }
 		.match-bad { color: #d9534f; }
@@ -26,10 +27,10 @@
 	<div class="controls">
 		<label>verdict <select id="filter-verdict">
 			<option value="">all</option>
-			<option>LOOP</option>
-			<option>CUTOFF</option>
-			<option>PRACTICALLY_INFINITE</option>
-			<option>ERROR</option>
+			<option value="LOOP">🔁 LOOP</option>
+			<option value="CUTOFF">⏹ CUTOFF</option>
+			<option value="PRACTICALLY_INFINITE">♾ INFINITE</option>
+			<option value="ERROR">⚠ ERROR</option>
 		</select></label>
 		<label><input type="checkbox" id="filter-mismatch"> mismatches only</label>
 		<label><input type="checkbox" id="filter-errors"> errors only</label>
@@ -39,7 +40,7 @@
 		<code>node scripts/analyze-tracks.mjs</code> to generate analysis-results.json.</div>
 	<table id="table">
 		<thead><tr>
-			<th>name</th><th>formula</th><th>mode</th><th>verdict</th>
+			<th></th><th>name</th><th>formula</th><th>mode</th><th>verdict</th>
 			<th>period/end</th><th>seconds</th><th>conf</th><th>symbolic</th><th>match</th><th>ms</th>
 		</tr></thead>
 		<tbody id="rows"></tbody>

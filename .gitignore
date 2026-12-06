@@ -7,3 +7,6 @@ settings.php
 _deploy/
 # Per-agent working plan (differs per worktree; never merge it)
 PLAN.md
+# Analysis working artifacts (regenerable via scripts/analyze-tracks.mjs)
+analysis-results.json
+_analysis/

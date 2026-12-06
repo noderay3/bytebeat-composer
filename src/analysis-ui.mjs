@@ -17,6 +17,14 @@ function fmtSeconds(samples, sampleRate) {
 	return (samples / sampleRate).toFixed(2);
 }
 
+/// Verdict icon + tooltip per kind (column + filter affordance).
+const VERDICT_META = {
+	LOOP: ['🔁', 'LOOP — byte-exact repeating pattern detected'],
+	CUTOFF: ['⏹', 'CUTOFF — signal goes constant and never recovers'],
+	PRACTICALLY_INFINITE: ['♾', 'PRACTICALLY_INFINITE — no repeat or ending within the analysis window'],
+	ERROR: ['⚠', 'ERROR — track could not be analyzed']
+};
+
 /// Match badge: empirical divides symbolic → ✓; symbolic period ≤
 /// maxSamples with no empirical loop (or a violation) → ✗; no symbolic
 /// proof (or CUTOFF/ERROR) → neutral.
@@ -47,8 +55,15 @@ function render() {
 	for(const r of rows) {
 		const v = r.verdict;
 		const [badge, cls] = matchBadge(r);
+		const [icon] = VERDICT_META[v.kind] || ['?', v.kind];
+		const detail = v.kind === 'LOOP' ? `period ${ v.periodSamples }`
+			: v.kind === 'CUTOFF' ? `ends at sample ${ v.endSample }`
+			: v.kind === 'PRACTICALLY_INFINITE' ? `observed ${ v.samplesObserved } samples`
+			: v.message;
 		const tr = document.createElement('tr');
+		tr.title = `${ VERDICT_META[v.kind] ? VERDICT_META[v.kind][1] : v.kind } — ${ detail }`;
 		const cells = [
+			[icon, 'icon'],
 			[r.track.name, ''],
 			[r.track.code.slice(0, 60), 'code'],
 			[r.track.mode, ''],
