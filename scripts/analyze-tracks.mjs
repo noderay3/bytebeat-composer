@@ -20,6 +20,7 @@ function parseArgs(argv) {
 		maxSamples: DEFAULT_CONFIG.maxSamples,
 		workers: 4,
 		timeoutMs: DEFAULT_CONFIG.timeoutMs,
+		skip: 0,
 		limit: Infinity
 	};
 	for(let i = 0; i < argv.length; i++) {
@@ -31,6 +32,7 @@ function parseArgs(argv) {
 		else if(k === '--max-samples') args.maxSamples = Number(argv[++i]);
 		else if(k === '--workers') args.workers = Number(argv[++i]);
 		else if(k === '--timeout-ms') args.timeoutMs = Number(argv[++i]);
+		else if(k === '--skip') args.skip = Number(argv[++i]);
 		else if(k === '--limit') args.limit = Number(argv[++i]);
 		else throw new Error(`unknown flag: ${ k }`);
 	}
@@ -64,7 +66,7 @@ async function main() {
 	const selected = all.filter(t =>
 		(args.track ? t.hash === args.track : true) &&
 		(args.tracks === 'all' || t.bucket === args.tracks)
-	).slice(0, args.limit);
+	).slice(args.skip, args.skip + args.limit);
 	console.error(`analyzing ${ selected.length } of ${ all.length } tracks ` +
 		`(bucket ${ args.tracks }, ${ args.workers } workers)`);
 

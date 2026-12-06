@@ -501,6 +501,19 @@ check('results: diff flags LOOP period changes', () => {
 	eq(d.changed[0].to, 'LOOP 200', 'to');
 });
 
+check('analyze: self-similar fractal melody stays ~linear (no search blowup)', async () => {
+	// Regression: this signal matches the search needle thousands of times
+	// per checkpoint — uncapped, analysis went quadratic (9.6 s at 2M
+	// samples, 60 s timeout at 4.8M).
+	const track = mkTrack('t*(((t>>9)^((t>>9)-1)^1)%13)');
+	const cfg = resolveConfig({ maxSamples: 2000000 }, 8000);
+	const t0 = Date.now();
+	const r = await analyzeTrack(track, cfg);
+	const ms = Date.now() - t0;
+	ok(ms < 3000, `took ${ ms }ms (blowup)`);
+	ok(r.verdict.kind === 'PRACTICALLY_INFINITE', `verdict ${ r.verdict.kind }`);
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();

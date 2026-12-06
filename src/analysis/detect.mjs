@@ -13,7 +13,8 @@
 // worst failure mode (the radio would cut a track mid-phrase).
 
 const EARLY_CHECKPOINTS = 8;   // search every window for the first 8
-const CHECKPOINT_EVERY = 64;   // then every 64th window
+const MAX_MATCHES = 64;        // needle matches tried per offset per search
+const NEEDLE_MAX = 512;        // short needle: indexOf cost scales with it
 
 function createLoopDetector(config) {
 	const { windowSize: W, maxSamples, loopMinPeriod, loopMinRepeats, sampleRate: SR } = config;
@@ -54,7 +55,7 @@ function createLoopDetector(config) {
 	const search = () => {
 		const N = len;
 		if(N < 16) return;
-		const L = Math.min(4096, N >> 3);
+		const L = Math.min(NEEDLE_MAX, N >> 3);
 		const offsets = [SR, SR * 2, 0].filter(o => o + L * 2 < N);
 		const tried = new Set();
 		for(const O of offsets) {
@@ -63,7 +64,13 @@ function createLoopDetector(config) {
 			if(N - O - L < 8) continue;
 			const needle = buf.toString('latin1', O, O + L);
 			let idx = buf.indexOf(needle, O + 1, 'latin1');
-			while(idx !== -1 && !result) {
+			// Cap matches per offset: for a periodic signal the FIRST
+			// recurrence is at the true period, so later matches are
+			// redundant — and self-similar signals match thousands of
+			// times, each verify O(N) (quadratic blowup).
+			let matches = 0;
+			while(idx !== -1 && !result && matches < MAX_MATCHES) {
+				matches++;
 				const p = idx - O;
 				// Pre-filter: candidates below loopMinPeriod always reduce
 				// below it (divisors only shrink) — skip without verify.
@@ -86,7 +93,7 @@ function createLoopDetector(config) {
 	};
 
 	return {
-		feed(byte) {
+		feed(byte, _index) {
 			if(result || len >= maxSamples) return;
 			if(len === buf.length) grow();
 			// Error/NaN markers (-1) hash as 0 — old render() semantics.
@@ -100,8 +107,14 @@ function createLoopDetector(config) {
 				for(let k = 0; k < W; k++) h = (Math.imul(h, 31) + buf[base + k]) | 0;
 				if(windowHashes.has(h)) hashHits++;
 				else windowHashes.set(h, wc - 1);
-				// Checkpoint: needle search.
-				if(wc <= EARLY_CHECKPOINTS || wc % CHECKPOINT_EVERY === 0) search();
+				// Checkpoint schedule: every window early (small periods
+				// need only 2p samples), then powers of two — a period-p
+				// loop becomes verifiable at buffer 2p, so doubling
+				// detection is at most 2× late and cost stays ~linear.
+				if(wc <= EARLY_CHECKPOINTS || (wc & (wc - 1)) === 0) search();
+				// Final search: periods in (N/4, N/2] would otherwise
+				// be missed when maxSamples isn't a window power of two.
+				if(len === maxSamples && windowsComplete === wc) search();
 			}
 		},
 		verdict() {
