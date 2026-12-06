@@ -2,6 +2,7 @@ import globals from 'globals';
 import pluginJs from '@eslint/js';
 
 export default [
+	{ ignores: ['data/**', 'vendor/**', 'build/**', '.superpowers/**'] },
 	{ languageOptions: { globals: globals.browser } },
 	pluginJs.configs.recommended,
 	{

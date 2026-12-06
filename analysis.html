@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>bytebeat-radio · track analysis</title>
+	<style>
+		body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #0a0a0a; color: #c5c8c6; margin: 20px; }
+		h1 { font-size: 18px; }
+		.controls { margin: 12px 0; display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+		select, button { background: #181f33; color: #c5c8c6; border: 1px solid #2a2a2a; padding: 4px 8px; }
+		label { user-select: none; }
+		table { border-collapse: collapse; width: 100%; font-size: 13px; }
+		th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #1c1c1c; white-space: nowrap; }
+		th { color: #8b93a0; position: sticky; top: 0; background: #0a0a0a; }
+		td.code { font-family: Menlo, monospace; color: #8b93a0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+		td.num { text-align: right; font-variant-numeric: tabular-nums; }
+		.match-ok { color: #2e8b57; }
+		.match-bad { color: #d9534f; }
+		.match-none { color: #555; }
+		.empty { color: #8b93a0; margin: 40px 0; }
+	</style>
+</head>
+<body>
+	<h1>Track analysis — Phase 1 results</h1>
+	<div class="controls">
+		<label>verdict <select id="filter-verdict">
+			<option value="">all</option>
+			<option>LOOP</option>
+			<option>CUTOFF</option>
+			<option>PRACTICALLY_INFINITE</option>
+			<option>ERROR</option>
+		</select></label>
+		<label><input type="checkbox" id="filter-mismatch"> mismatches only</label>
+		<label><input type="checkbox" id="filter-errors"> errors only</label>
+		<span id="count"></span>
+	</div>
+	<div id="empty" class="empty is-hidden">No results — run
+		<code>node scripts/analyze-tracks.mjs</code> to generate analysis-results.json.</div>
+	<table id="table">
+		<thead><tr>
+			<th>name</th><th>formula</th><th>mode</th><th>verdict</th>
+			<th>period/end</th><th>seconds</th><th>conf</th><th>symbolic</th><th>match</th><th>ms</th>
+		</tr></thead>
+		<tbody id="rows"></tbody>
+	</table>
+	<script type="module" src="./src/analysis-ui.mjs"></script>
+</body>
+</html>
