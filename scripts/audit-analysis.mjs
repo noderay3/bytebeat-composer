@@ -391,6 +391,116 @@ check('analyze: determinism — identical except wallClockMs', async () => {
 	eq(JSON.stringify(a), JSON.stringify(b), 'results diverged');
 });
 
+// --- Worker --------------------------------------------------------
+
+const WORKER_PATH = resolve(__dirname, '../src/analysis/worker.mjs');
+const { runInWorker } = await import(WORKER_PATH);
+
+check('worker: hanging formula → ERROR timeout', async () => {
+	// 'for(;;);t' would not compile (body is wrapped in `return 0, …;`) —
+	// an IIFE infinite loop compiles and hangs the first fn(t) call.
+	const cfg = resolveConfig({ timeoutMs: 500 }, 8000);
+	const r = await runInWorker(mkTrack('(()=>{for(;;);})(),t'), cfg);
+	ok(r.verdict.kind === 'ERROR' && r.verdict.message === 'timeout', JSON.stringify(r.verdict));
+});
+
+check('worker: globalThis pollution cannot leak between tracks', async () => {
+	const cfg = resolveConfig({ timeoutMs: 5000 }, 8000);
+	const a = await runInWorker(mkTrack('globalThis.__polluted = 1, t'), cfg);
+	ok(a.verdict.kind === 'LOOP', `track A verdict ${ a.verdict.kind }`);
+	const b = await runInWorker(mkTrack('t'), cfg);
+	ok(b.verdict.kind === 'LOOP', `track B verdict ${ b.verdict.kind }`);
+	ok(!('__polluted' in globalThis), 'pollution leaked into the parent');
+});
+
+// --- Results -------------------------------------------------------
+
+const RESULTS_PATH = resolve(__dirname, '../src/analysis/results.mjs');
+const { loadResults, saveResults, diffResults } = await import(RESULTS_PATH);
+const { mkdtempSync, rmSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join: joinPath } = await import('node:path');
+
+function mkResult(trackId, kind, extra = {}) {
+	return {
+		trackId,
+		track: { hash: trackId, name: 'n', author: 'a', code: 't', mode: 'Bytebeat', sampleRate: 8000 },
+		verdict: kind === 'LOOP' ? { kind: 'LOOP', periodSamples: 100, firstSeenAt: 0, confidence: 1 }
+		: kind === 'CUTOFF' ? { kind: 'CUTOFF', endSample: 500, confidence: 0.9 }
+		: { kind, ...kind === 'PRACTICALLY_INFINITE' ? { samplesObserved: 4800000 } : { message: 'x' } },
+		symbolicPeriod: null,
+		hashHits: 0,
+		autocorrPeaks: [],
+		sampleCount: 1000,
+		distinctBytesSeen: 5,
+		longestConstantRun: 0,
+		note: null,
+		wallClockMs: 10,
+		...extra
+	};
+}
+
+check('results: round-trip save/load preserves tracks', () => {
+	const dir = mkdtempSync(joinPath(tmpdir(), 'audit-results-'));
+	const path = joinPath(dir, 'r.json');
+	const doc = {
+		meta: { generatedAt: 'now', engineVersion: 1, config: {} },
+		tracks: { a: mkResult('a', 'LOOP'), b: mkResult('b', 'CUTOFF') }
+	};
+	saveResults(path, doc);
+	const loaded = loadResults(path);
+	eq(Object.keys(loaded.tracks).length, 2, 'track count');
+	eq(JSON.stringify(loaded.tracks.a), JSON.stringify(doc.tracks.a), 'track a');
+	eq(loaded.meta.engineVersion, 1, 'meta');
+	rmSync(dir, { recursive: true, force: true });
+});
+
+check('results: diff detects changed, added, removed', () => {
+	const old = {
+		meta: {},
+		tracks: {
+			keep: mkResult('keep', 'LOOP'),
+			change: mkResult('change', 'LOOP'),
+			gone: mkResult('gone', 'CUTOFF')
+		}
+	};
+	const now = {
+		meta: {},
+		tracks: {
+			keep: mkResult('keep', 'LOOP'),
+			change: mkResult('change', 'CUTOFF'),
+			new: mkResult('new', 'PRACTICALLY_INFINITE')
+		}
+	};
+	const d = diffResults(old, now);
+	eq(d.changed.length, 1, 'changed count');
+	eq(d.changed[0].trackId, 'change', 'changed id');
+	eq(d.changed[0].from, 'LOOP 100', 'from label');
+	eq(d.changed[0].to, 'CUTOFF', 'to label');
+	eq(d.added.length, 1, 'added count');
+	eq(d.added[0], 'new', 'added id');
+	eq(d.removed.length, 1, 'removed count');
+	eq(d.removed[0], 'gone', 'removed id');
+	ok(d.summary && typeof d.summary === 'string', 'summary missing');
+});
+
+check('results: diff ignores wall-clock-only changes', () => {
+	const a = { meta: {}, tracks: { x: mkResult('x', 'LOOP') } };
+	const b = { meta: { generatedAt: 'later' }, tracks: { x: mkResult('x', 'LOOP', { wallClockMs: 999 }) } };
+	const d = diffResults(a, b);
+	eq(d.changed.length, 0, 'wall-clock-only change flagged');
+});
+
+check('results: diff flags LOOP period changes', () => {
+	const a = { meta: {}, tracks: { x: mkResult('x', 'LOOP') } };
+	const v200 = { kind: 'LOOP', periodSamples: 200, firstSeenAt: 0, confidence: 1 };
+	const b = { meta: {}, tracks: { x: mkResult('x', 'LOOP', { verdict: v200 }) } };
+	const d = diffResults(a, b);
+	eq(d.changed.length, 1, 'period change not flagged');
+	eq(d.changed[0].from, 'LOOP 100', 'from');
+	eq(d.changed[0].to, 'LOOP 200', 'to');
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();
