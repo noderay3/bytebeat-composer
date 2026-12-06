@@ -56,18 +56,19 @@ export function buildTrackCardMarkup(track, opts = {}) {
 	const info = [mode, hz].filter(Boolean).join(' · ');
 
 	// Inline styles only — the SVG rasterization can't see external CSS.
-	// (Newlines inside attribute values are legal HTML — used to keep
-	// the template lines under max-len.)
+	// Muted text = fg at reduced opacity (theme-safe — no per-theme
+	// muted hex needed). Newlines inside attribute values are legal
+	// HTML — used to keep template lines under max-len.
 	return `<div style="box-sizing:border-box;width:100%;height:100%;
 		display:flex;flex-direction:column;justify-content:center;gap:10px;
 		padding:36px;background:${ c.bg };color:${ c.fg };
 		font-family:-apple-system,'Segoe UI',sans-serif;">
 	<div style="font-size:30px;font-weight:700;line-height:1.25;overflow:hidden;">${ title }</div>
 	<div style="font-size:20px;color:${ c.accent };font-weight:600;">by ${ author }</div>
-	${ info ? `<div style="font-size:16px;color:${ c.muted };">${ info }</div>` : '' }
+	${ info ? `<div style="font-size:16px;opacity:.6;">${ info }</div>` : '' }
 	${ chips ? `<div style="font-size:22px;">${ chips }</div>` : '' }
 	${ code ? `<div style="font-size:14px;font-family:Menlo,monospace;
-		color:${ c.muted };white-space:nowrap;overflow:hidden;">${ code }</div>` : '' }
+		opacity:.6;white-space:nowrap;overflow:hidden;">${ code }</div>` : '' }
 </div>`;
 }
 

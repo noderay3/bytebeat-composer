@@ -1,9 +1,10 @@
 import { Editor } from './editor.mjs';
 import { Legend } from './legend.mjs';
 import { Library } from './library.mjs';
-import { Radio, TRACK_TYPES } from './radio.mjs';
+import { Radio, TRACK_TYPES, trackKey } from './radio.mjs';
 import { Scope } from './scope.mjs';
 import { TrackList } from './track-list.mjs';
+import { renderTrackCard } from './track-card.mjs';
 import { UI } from './ui.mjs';
 import { VibingCat } from './vibing-cat.mjs';
 import { Visualizer } from './visualizer.mjs';
@@ -879,6 +880,39 @@ globalThis.bytebeat = new class {
 					}
 				});
 			}
+			// Notify on track change — opt-in. First enable asks for
+			// permission; denied stays off with a hint (snap-back,
+			// same pattern as the type checkboxes above).
+			const notifyBox = document.getElementById('setting-notify-track-change');
+			const notifyHint = document.getElementById('coderadio-notify-hint');
+			if(notifyBox) {
+				try { notifyBox.checked = localStorage.getItem('coderadio.notifyTrackChange') === '1'; }
+				catch(_) { notifyBox.checked = false; }
+				notifyBox.addEventListener('change', async () => {
+					if(!notifyBox.checked) {
+						try { localStorage.setItem('coderadio.notifyTrackChange', '0'); } catch(_) {}
+						return;
+					}
+					if(!('Notification' in window)) {
+						notifyBox.checked = false;
+						return;
+					}
+					let perm = Notification.permission;
+					if(perm === 'default') {
+						try { perm = await Notification.requestPermission(); }
+						catch(_) { perm = 'denied'; }
+					}
+					if(perm !== 'granted') {
+						notifyBox.checked = false;
+						if(notifyHint) {
+							notifyHint.classList.remove('is-hidden');
+							setTimeout(() => notifyHint.classList.add('is-hidden'), 2500);
+						}
+						return;
+					}
+					try { localStorage.setItem('coderadio.notifyTrackChange', '1'); } catch(_) {}
+				});
+			}
 			// MIDI input
 			const midiEl = document.getElementById('setting-midi-enabled');
 			if(midiEl) {
@@ -1125,7 +1159,30 @@ globalThis.bytebeat = new class {
 			if(ev.type !== 'current' || !ev.track) return;
 			this._updateMediaMetadata();
 			ms.playbackState = this.isPlaying ? 'playing' : 'paused';
+			this._notifyTrackChange(ev.track);
 		});
+	}
+	/// Opt-in OS toast when the radio starts a new track. Fires only on
+	/// 'current' events that arrive while playing — boot restore sets a
+	/// current track before any play gesture, so it never toasts. Tag
+	/// replacement + a 5 s close timer keep it temporary and unstacked.
+	_notifyTrackChange(t) {
+		if(!this.isPlaying) return;
+		try {
+			let on = false;
+			try { on = localStorage.getItem('coderadio.notifyTrackChange') === '1'; } catch(_) {}
+			if(!on || !('Notification' in window) || Notification.permission !== 'granted') return;
+			const title = (t.description && String(t.description).trim()) ||
+				(t.code ? String(t.code).slice(0, 60) : 'bytebeat');
+			const n = new Notification(title, {
+				body: t.author ? `by ${ t.author }` : 'bytebeat-composer',
+				icon: this._lastCardUrl,
+				tag: 'coderadio-now-playing',
+				silent: true
+			});
+			clearTimeout(this._notifyTimer);
+			this._notifyTimer = setTimeout(() => n.close(), 5000);
+		} catch(_) {}
 	}
 	/// Set the OS Now Playing card's metadata from the radio's current
 	/// track. Kept separate from playbackState (which playbackToggle owns):
@@ -1147,6 +1204,28 @@ globalThis.bytebeat = new class {
 				album:  'bytebeat-composer',
 			});
 		} catch(_) {}
+		// Artwork: rasterize the library-entry-style card. Metadata is
+		// live immediately; the artwork swaps in when the render lands.
+		// Stale guard: if the track changed while rendering, discard.
+		const style = getComputedStyle(document.body);
+		const v = name => style.getPropertyValue(name).trim();
+		const r = radio.getRating(trackKey(t));
+		renderTrackCard(t, {
+			favorite: r.favorite,
+			rating: r.rating,
+			colors: { bg: v('--html-bg') || '#0a0a0a', fg: v('--html-color') || '#c5c8c6', accent: '#2e8b57' }
+		}).then(url => {
+			if(!url || radio.currentTrack !== t) return;
+			this._lastCardUrl = url;
+			try {
+				navigator.mediaSession.metadata = new MediaMetadata({
+					title,
+					artist: t.author || 'unknown',
+					album: 'bytebeat-composer',
+					artwork: [{ src: url, sizes: '512x512', type: 'image/png' }]
+				});
+			} catch(_) {}
+		}).catch(() => {});
 	}
 	// Bridge to CodeRadio's RadioStation. No-op when running in a browser
 	// without the WKScriptMessageHandler registered (e.g. dev preview).
