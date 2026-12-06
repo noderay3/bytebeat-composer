@@ -10,7 +10,7 @@
 
 const TITLE_MAX = 80;
 const CODE_MAX = 60;
-const CARD_SIZE = 512;
+export const CARD_SIZE = 512;
 
 function escapeHTML(s) {
 	return String(s)
@@ -77,8 +77,14 @@ export function buildTrackCardMarkup(track, opts = {}) {
 /// HTML as unknown XML elements and renders nothing (verified: toDataURL
 /// succeeds but the image is blank). Child nodes inherit the namespace.
 export function wrapCardSvg(inner) {
+	// The wrapper div must carry EXPLICIT PIXEL dimensions: Chrome does
+	// not resolve percentage heights of foreignObject children against
+	// the foreignObject box, so 100% collapses to content height and the
+	// layout crams into the top of the square (verified on-device:
+	// content painted rows 0-236 of 512).
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="${ CARD_SIZE }" height="${ CARD_SIZE }">
-		<foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">${ inner }</div></foreignObject>
+		<foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"
+		style="width:${ CARD_SIZE }px;height:${ CARD_SIZE }px">${ inner }</div></foreignObject>
 	</svg>`;
 }
 

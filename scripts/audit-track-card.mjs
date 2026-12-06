@@ -12,7 +12,7 @@ import { dirname, resolve } from 'path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CARD_PATH = resolve(__dirname, '../src/track-card.mjs');
 
-const { buildTrackCardMarkup, wrapCardSvg } = await import(CARD_PATH);
+const { buildTrackCardMarkup, wrapCardSvg, CARD_SIZE } = await import(CARD_PATH);
 
 // --- tiny test framework -------------------------------------------
 
@@ -108,6 +108,19 @@ test('svg wrapper declares the XHTML namespace (blank-render guard)', () => {
 	ok(svg.includes('xmlns="http://www.w3.org/1999/xhtml"'), 'foreignObject content lacks XHTML namespace');
 	ok(svg.includes('<div>hi</div>'), 'inner markup not embedded');
 	ok(svg.includes('xmlns="http://www.w3.org/2000/svg"'), 'svg root namespace missing');
+});
+
+test('svg wrapper establishes the full square (collapsed-layout guard)', () => {
+	// The foreignObject's direct child must carry width/height 100% —
+	// without it, percentage heights inside the card collapse to content
+	// height and the layout crams into the top of the square (verified
+	// on-device: content painted rows 0-236 of 512).
+	const svg = wrapCardSvg('<div>hi</div>');
+	const fo = svg.slice(svg.indexOf('<foreignObject'));
+	// Explicit pixels: Chrome does not resolve % heights of foreignObject
+	// children against the foreignObject box (verified on-device).
+	ok(new RegExp(`<div[^>]*style="[^"]*width:\\s*${ CARD_SIZE }px[^"]*height:\\s*${ CARD_SIZE }px`).test(fo),
+		'foreignObject child does not establish the full pixel square');
 });
 
 // --- report --------------------------------------------------------
