@@ -35,19 +35,13 @@ export class Highlighter {
 	}
 
 	updateCode(code) {
-		// Master off: reset all parse state so re-enabling can't leak
-		// stale ranges, and skip the Lezer parse entirely.
-		if(!this.master) {
-			this.branches = [];
-			this._vals = [];
-			this._evalFn = null;
-			this._lastState = null;
-			return false;
-		}
 		this.branches = [];
 		this._vals = [];
 		this._evalFn = null;
 		this._lastState = null;
+		// Master off: skip the Lezer parse — the reset above already
+		// cleared any stale parse state, so re-enabling can't leak.
+		if(!this.master) return false;
 		if (!code || code.length < 3) return false;
 
 		let topNode;

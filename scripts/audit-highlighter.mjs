@@ -91,15 +91,17 @@ test('master off after parse: tick returns null (no stale ranges)', () => {
 	eq(h.tick(0), null);
 });
 
-test('re-enable after master off: parse state is clean', () => {
+test('re-enable after master off: parse state is clean, parsing works again', () => {
 	const h = new Highlighter();
 	h.updateCode(SAMPLE);
 	h.master = false;
 	h.updateCode(SAMPLE);
 	h.master = true;
 	// _evalFn was reset by the master-off updateCode; tick must not
-	// emit until updateCode runs again with master on.
+	// emit until updateCode runs again with master on...
 	eq(h.tick(0), null);
+	// ...and that re-parse succeeds (the reset didn't break parsing).
+	eq(h.updateCode(SAMPLE), true);
 });
 
 // --- report --------------------------------------------------------

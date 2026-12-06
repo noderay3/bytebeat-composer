@@ -805,6 +805,13 @@ globalThis.bytebeat = new class {
 						localStorage.setItem('coderadio.hlMaster', hlMaster.checked ? '1' : '0');
 					} catch(_) {}
 					this._setHlSubEnabled(hlMaster.checked);
+					// The render consumer only updates on truthy tick()
+					// results — without this the last stripes/glows stay
+					// frozen on screen until the track stops.
+					if(!hlMaster.checked) {
+						editor.clearActiveRanges();
+						if(codeCanvas) codeCanvas.tick([]);
+					}
 				});
 				this._setHlSubEnabled(highlighter.master);
 			}
