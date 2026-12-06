@@ -886,15 +886,28 @@ globalThis.bytebeat = new class {
 			const notifyBox = document.getElementById('setting-notify-track-change');
 			const notifyHint = document.getElementById('coderadio-notify-hint');
 			if(notifyBox) {
-				try { notifyBox.checked = localStorage.getItem('coderadio.notifyTrackChange') === '1'; }
-				catch(_) { notifyBox.checked = false; }
+				// Restore honestly: a user who later blocked notifications
+				// in site settings (or a browser without Notification)
+				// shouldn't see a dead ON toggle.
+				const supported = 'Notification' in window;
+				try {
+					notifyBox.checked = supported
+						&& Notification.permission === 'granted'
+						&& localStorage.getItem('coderadio.notifyTrackChange') === '1';
+				} catch(_) {
+					notifyBox.checked = false;
+				}
 				notifyBox.addEventListener('change', async () => {
 					if(!notifyBox.checked) {
 						try { localStorage.setItem('coderadio.notifyTrackChange', '0'); } catch(_) {}
 						return;
 					}
-					if(!('Notification' in window)) {
+					if(!supported) {
 						notifyBox.checked = false;
+						if(notifyHint) {
+							notifyHint.classList.remove('is-hidden');
+							setTimeout(() => notifyHint.classList.add('is-hidden'), 2500);
+						}
 						return;
 					}
 					let perm = Notification.permission;
@@ -1174,9 +1187,14 @@ globalThis.bytebeat = new class {
 			if(!on || !('Notification' in window) || Notification.permission !== 'granted') return;
 			const title = (t.description && String(t.description).trim()) ||
 				(t.code ? String(t.code).slice(0, 60) : 'bytebeat');
+			// Icon only if the cached card is THIS track's — otherwise the
+			// toast would show the previous track's card (the async render
+			// can't have landed yet for a just-started track).
+			const card = this._lastCard;
+			const icon = card && card.key === trackKey(t) ? card.url : undefined;
 			const n = new Notification(title, {
-				body: t.author ? `by ${ t.author }` : 'bytebeat-composer',
-				icon: this._lastCardUrl,
+				body: `by ${ t.author || 'unknown' }`,
+				icon,
 				tag: 'coderadio-now-playing',
 				silent: true
 			});
@@ -1216,7 +1234,7 @@ globalThis.bytebeat = new class {
 			colors: { bg: v('--html-bg') || '#0a0a0a', fg: v('--html-color') || '#c5c8c6', accent: '#2e8b57' }
 		}).then(url => {
 			if(!url || radio.currentTrack !== t) return;
-			this._lastCardUrl = url;
+			this._lastCard = { key: trackKey(t), url };
 			try {
 				navigator.mediaSession.metadata = new MediaMetadata({
 					title,
@@ -1224,7 +1242,8 @@ globalThis.bytebeat = new class {
 					album: 'bytebeat-composer',
 					artwork: [{ src: url, sizes: '512x512', type: 'image/png' }]
 				});
-			} catch(_) {}
+			}
+			catch(_) {}
 		}).catch(() => {});
 	}
 	// Bridge to CodeRadio's RadioStation. No-op when running in a browser

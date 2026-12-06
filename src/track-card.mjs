@@ -72,36 +72,46 @@ export function buildTrackCardMarkup(track, opts = {}) {
 </div>`;
 }
 
+/// Wrap card markup for rasterization. The XHTML namespace on the
+/// foreignObject's content is REQUIRED — without it Chrome parses the
+/// HTML as unknown XML elements and renders nothing (verified: toDataURL
+/// succeeds but the image is blank). Child nodes inherit the namespace.
+export function wrapCardSvg(inner) {
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${ CARD_SIZE }" height="${ CARD_SIZE }">
+		<foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">${ inner }</div></foreignObject>
+	</svg>`;
+}
+
 /// Browser-only: rasterize the card to a 512×512 PNG data URL. Any
 /// failure (missing APIs, bad markup, security errors) → null.
+///
+// Data URL, NOT blob URL: Chrome taints canvases that drew a
+// foreignObject image loaded from a blob URL — toDataURL throws
+// SecurityError and the feature dies silently (verified empirically,
+// headless Chrome 158). Data-URL foreignObject exports fine; it's the
+// same technique dom-to-image/html-to-image use.
 export async function renderTrackCard(track, opts = {}) {
 	try {
 		const c = opts.colors || {};
 		const bg = c.bg || '#1a1d22';
-		const inner = buildTrackCardMarkup(track, opts);
-		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${ CARD_SIZE }" height="${ CARD_SIZE }">
-			<foreignObject width="100%" height="100%">${ inner }</foreignObject>
-		</svg>`;
-		const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-		try {
-			const img = new Image();
-			await new Promise((resolve, reject) => {
-				img.onload = resolve;
-				img.onerror = reject;
-				img.src = url;
-			});
-			const canvas = document.createElement('canvas');
-			canvas.width = CARD_SIZE;
-			canvas.height = CARD_SIZE;
-			const ctx = canvas.getContext('2d');
-			ctx.fillStyle = bg;
-			ctx.fillRect(0, 0, CARD_SIZE, CARD_SIZE);
-			ctx.drawImage(img, 0, 0, CARD_SIZE, CARD_SIZE);
-			return canvas.toDataURL('image/png');
-		} finally {
-			URL.revokeObjectURL(url);
-		}
-	} catch(_) {
+		const svg = wrapCardSvg(buildTrackCardMarkup(track, opts));
+		const url = `data:image/svg+xml;charset=utf-8,${ encodeURIComponent(svg) }`;
+		const img = new Image();
+		await new Promise((resolve, reject) => {
+			img.onload = resolve;
+			img.onerror = reject;
+			img.src = url;
+		});
+		const canvas = document.createElement('canvas');
+		canvas.width = CARD_SIZE;
+		canvas.height = CARD_SIZE;
+		const ctx = canvas.getContext('2d');
+		ctx.fillStyle = bg;
+		ctx.fillRect(0, 0, CARD_SIZE, CARD_SIZE);
+		ctx.drawImage(img, 0, 0, CARD_SIZE, CARD_SIZE);
+		return canvas.toDataURL('image/png');
+	} catch(e) {
+		console.warn('[track-card] render failed:', e);
 		return null;
 	}
 }

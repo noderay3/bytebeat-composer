@@ -12,7 +12,7 @@ import { dirname, resolve } from 'path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CARD_PATH = resolve(__dirname, '../src/track-card.mjs');
 
-const { buildTrackCardMarkup } = await import(CARD_PATH);
+const { buildTrackCardMarkup, wrapCardSvg } = await import(CARD_PATH);
 
 // --- tiny test framework -------------------------------------------
 
@@ -42,7 +42,7 @@ function ok(cond, msg) {
 	if(!cond) throw new Error(`ok: ${ msg }`);
 }
 
-const COLORS = { bg: '#1a1d22', fg: '#dfe5ec', accent: '#2e8b57', muted: '#8b93a0' };
+const COLORS = { bg: '#1a1d22', fg: '#dfe5ec', accent: '#2e8b57' };
 const OPTS = { colors: COLORS };
 
 // --- tests ---------------------------------------------------------
@@ -89,18 +89,25 @@ test('rating chips: favorite, thumbs-up, thumbs-down, none', () => {
 	ok(chips.every(c => !none.includes(c)), 'chips present with no rating');
 });
 
-test('colors are inlined verbatim', () => {
+test('colors are inlined verbatim; muted is fg + opacity', () => {
 	const m = buildTrackCardMarkup({ code: 't*2' }, OPTS);
 	ok(m.includes(COLORS.bg), 'bg color missing');
 	ok(m.includes(COLORS.fg), 'fg color missing');
 	ok(m.includes(COLORS.accent), 'accent color missing');
-	ok(m.includes(COLORS.muted), 'muted color missing');
+	ok(m.includes('opacity:.6'), 'muted treatment (fg + opacity) missing');
 });
 
 test('info line carries mode and sample rate', () => {
 	const m = buildTrackCardMarkup({ mode: 'Floatbeat', sampleRate: 44100 }, OPTS);
 	ok(m.includes('Floatbeat'), 'mode missing');
 	ok(m.includes('44100Hz'), 'sample rate missing');
+});
+
+test('svg wrapper declares the XHTML namespace (blank-render guard)', () => {
+	const svg = wrapCardSvg('<div>hi</div>');
+	ok(svg.includes('xmlns="http://www.w3.org/1999/xhtml"'), 'foreignObject content lacks XHTML namespace');
+	ok(svg.includes('<div>hi</div>'), 'inner markup not embedded');
+	ok(svg.includes('xmlns="http://www.w3.org/2000/svg"'), 'svg root namespace missing');
 });
 
 // --- report --------------------------------------------------------
