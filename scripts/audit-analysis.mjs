@@ -297,6 +297,100 @@ check('symbolic: (t % 100) + (t % 7) → lcm 700', () => {
 	eq(provePeriod('(t % 100) + (t % 7)').period, 700, 'lcm of moduli');
 });
 
+// --- Analyze -------------------------------------------------------
+
+const ANALYZE_PATH = resolve(__dirname, '../src/analysis/analyze.mjs');
+const { analyzeTrack } = await import(ANALYZE_PATH);
+
+const mkTrack = (code, mode = 'Bytebeat', sampleRate = 8000, hash = null) =>
+	({ hash, name: '(untitled)', author: 'unknown', code, mode, sampleRate });
+
+check('analyze: t → LOOP dividing 256, symbolic 2**32, Match-consistent', async () => {
+	const r = await analyzeTrack(mkTrack('t'), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'LOOP', `verdict ${ r.verdict.kind }`);
+	ok(256 % r.verdict.periodSamples === 0, `period ${ r.verdict.periodSamples } ∤ 256`);
+	eq(r.symbolicPeriod, 2 ** 32, 'symbolicPeriod');
+	ok(r.verdict.confidence > 0.95, 'symbolic-consistent confidence');
+});
+
+check('analyze: t & 255 → LOOP 256, symbolic 256', async () => {
+	const r = await analyzeTrack(mkTrack('t & 255'), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'LOOP' && r.verdict.periodSamples === 256, JSON.stringify(r.verdict));
+	eq(r.symbolicPeriod, 256, 'symbolicPeriod');
+});
+
+check('analyze: t % 100 → LOOP 100, symbolic 100', async () => {
+	const r = await analyzeTrack(mkTrack('t % 100'), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'LOOP' && r.verdict.periodSamples === 100, JSON.stringify(r.verdict));
+	eq(r.symbolicPeriod, 100, 'symbolicPeriod');
+});
+
+check('analyze: t < 500 ? t : 0 → CUTOFF endSample 500', async () => {
+	const r = await analyzeTrack(mkTrack('t < 500 ? t : 0'), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'CUTOFF', `verdict ${ r.verdict.kind }`);
+	eq(r.verdict.endSample, 500, 'endSample');
+});
+
+check('analyze: 0 → CUTOFF endSample 0', async () => {
+	const r = await analyzeTrack(mkTrack('0'), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'CUTOFF', `verdict ${ r.verdict.kind }`);
+	eq(r.verdict.endSample, 0, 'endSample');
+});
+
+check('analyze: t & 65535 → LOOP with period dividing 65536', async () => {
+	const r = await analyzeTrack(mkTrack('t & 65535'), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'LOOP', `verdict ${ r.verdict.kind }`);
+	ok(65536 % r.verdict.periodSamples === 0, `period ${ r.verdict.periodSamples }`);
+});
+
+check('analyze: Floatbeat exact-binary ramp → LOOP 64, symbolic 64', async () => {
+	// (t % 64) / 32 - 1 is byte-exact periodic (all values binary-exact).
+	// FP-drifting formulas (e.g. sin(2π·440·t/8000), 14 byte mismatches
+	// per 200) are NOT byte-exact periodic — honest PRACTICALLY_INFINITE
+	// in Phase 1; fuzzy matching is Phase 2.
+	const r = await analyzeTrack(mkTrack('(t % 64) / 32 - 1', 'Floatbeat'), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'LOOP', `verdict ${ r.verdict.kind }`);
+	eq(r.verdict.periodSamples, 64, 'periodSamples');
+	eq(r.symbolicPeriod, 64, 'symbolicPeriod');
+});
+
+check('analyze: FP-drifting Floatbeat sine → PRACTICALLY_INFINITE (honest)', async () => {
+	const cfg = resolveConfig({ maxSamples: 200000 }, 8000);
+	const r = await analyzeTrack(mkTrack('sin(2 * PI * 440 * t / 8000)', 'Floatbeat'), cfg);
+	ok(r.verdict.kind === 'PRACTICALLY_INFINITE', `verdict ${ r.verdict.kind }`);
+});
+
+check('analyze: Signed Bytebeat classic → LOOP 32768 (measured ground truth)', async () => {
+	const code = '(t * 9 & t >> 4 | t * 5 & t >> 7) - 128';
+	const r = await analyzeTrack(mkTrack(code, 'Signed Bytebeat'), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'LOOP', `verdict ${ r.verdict.kind }`);
+	// plan pinned "4096 % periodSamples === 0" — measured minimal byte
+	// period is 32768 (4096 is NOT a period of this signal)
+	eq(r.verdict.periodSamples, 32768, 'periodSamples');
+});
+
+check('analyze: t(1) throws every sample → PRACTICALLY_INFINITE, no crash', async () => {
+	const cfg = resolveConfig({ maxSamples: 100000 }, 8000);
+	const r = await analyzeTrack(mkTrack('t(1)'), cfg);
+	ok(r.verdict.kind === 'PRACTICALLY_INFINITE', `verdict ${ r.verdict.kind }`);
+	eq(r.verdict.samplesObserved, 100000, 'samplesObserved');
+	eq(r.sampleCount, 100000, 'sampleCount');
+});
+
+check('analyze: compile failure → ERROR compile', async () => {
+	const r = await analyzeTrack(mkTrack('((('), resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'ERROR' && r.verdict.message === 'compile', JSON.stringify(r.verdict));
+});
+
+check('analyze: determinism — identical except wallClockMs', async () => {
+	const track = mkTrack('t % 100', 'Bytebeat', 8000, 'det1');
+	const a = await analyzeTrack(track, resolveConfig({}, 8000));
+	const b = await analyzeTrack(track, resolveConfig({}, 8000));
+	delete a.wallClockMs;
+	delete b.wallClockMs;
+	eq(JSON.stringify(a), JSON.stringify(b), 'results diverged');
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();

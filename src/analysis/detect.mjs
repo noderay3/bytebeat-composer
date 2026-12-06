@@ -65,14 +65,20 @@ function createLoopDetector(config) {
 			let idx = buf.indexOf(needle, O + 1, 'latin1');
 			while(idx !== -1 && !result) {
 				const p = idx - O;
+				// Pre-filter: candidates below loopMinPeriod always reduce
+				// below it (divisors only shrink) — skip without verify.
 				// loopMinRepeats: the verified region must hold at least
 				// that many full periods before we believe a LOOP.
-				if(p > 0 && (N - O) >= loopMinRepeats * p && verify(p, O)) {
+				if(p >= loopMinPeriod && (N - O) >= loopMinRepeats * p && verify(p, O)) {
 					const best = reduce(p, O);
 					if(best >= loopMinPeriod) {
 						result = { kind: 'LOOP', periodSamples: best, firstSeenAt: O };
 						return;
 					}
+					// reduce < loopMinPeriod ⇒ the true period from this
+					// anchor is sub-minimum; no later occurrence of the
+					// same needle can succeed — stop scanning this anchor.
+					break;
 				}
 				idx = buf.indexOf(needle, idx + 1, 'latin1');
 			}
