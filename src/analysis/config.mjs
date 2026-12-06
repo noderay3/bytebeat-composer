@@ -4,9 +4,10 @@
 export const DEFAULT_CONFIG = {
 	windowSize: 1024,
 	maxSamples: 4800000,      // 2^32 samples is 149 h @ 8 kHz — cap the probe
-	constantRunLimitSec: 15,
-	// dead-silence floor before CUTOFF — tracks that pause a few seconds
-	// and return with a varied repeat must not be declared dead
+	constantRunLimitSec: 300,
+	// dead-silence floor before CUTOFF — silence gaps up to 5 minutes are
+	// survived and flagged (silenceGap), not fatal; only ≥ 5 min of dead
+	// silence ends a track
 	loopMinPeriod: 32,
 	loopMinRepeats: 2,
 	timeoutMs: 60000

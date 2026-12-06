@@ -13,7 +13,8 @@
 // worst failure mode (the radio would cut a track mid-phrase).
 
 const EARLY_CHECKPOINTS = 8;   // search every window for the first 8
-const MAX_MATCHES = 64;        // needle matches tried per offset per search
+const MAX_MATCHES = 4096;      // safety cap — dead-pair caching makes
+// re-searches free, so this rarely binds
 const NEEDLE_MAX = 512;        // short needle: indexOf cost scales with it
 const MIN_VERIFY_SEC = 4;      // fire-time evidence floor, in seconds
 
@@ -24,6 +25,10 @@ function createLoopDetector(config) {
 	let windowsComplete = 0;
 	let hashHits = 0;
 	const windowHashes = new Map();
+	// Verify failures per anchor — a candidate that failed once fails
+	// forever (same bytes), so re-searches skip it for free. Without
+	// this, every checkpoint re-verifies the same sub-period matches.
+	const deadPeriods = new Map();
 	let result = null;
 
 	const grow = () => {
@@ -65,11 +70,10 @@ function createLoopDetector(config) {
 			if(N - O - L < 8) continue;
 			const needle = buf.toString('latin1', O, O + L);
 			let idx = buf.indexOf(needle, O + 1, 'latin1');
-			// Cap matches per offset: for a periodic signal the FIRST
-			// recurrence is at the true period, so later matches are
-			// redundant — and self-similar signals match thousands of
-			// times, each verify O(N) (quadratic blowup).
+			// Safety cap only — failed candidates are dead-cached, so the
+			// verify cost is paid once per distinct (anchor, period).
 			let matches = 0;
+			const dead = deadPeriods.get(O) || new Set();
 			while(idx !== -1 && !result && matches < MAX_MATCHES) {
 				matches++;
 				const p = idx - O;
@@ -84,6 +88,7 @@ function createLoopDetector(config) {
 				// checkpoint re-verification caught all 26 in simulation.
 				if(p >= loopMinPeriod &&
 					(N - O) >= p + Math.max(loopMinRepeats * p, MIN_VERIFY_SEC * SR) &&
+					!dead.has(p) &&
 					verify(p, O)) {
 					const best = reduce(p, O);
 					if(best >= loopMinPeriod) {
@@ -100,6 +105,13 @@ function createLoopDetector(config) {
 					// anchor is sub-minimum; no later occurrence of the
 					// same needle can succeed — stop scanning this anchor.
 					break;
+				}
+				// Cache the failure (verify ran and failed — pre-filtered
+				// candidates stay live, they may verify later).
+				if(p >= loopMinPeriod &&
+					(N - O) >= p + Math.max(loopMinRepeats * p, MIN_VERIFY_SEC * SR)) {
+					dead.add(p);
+					deadPeriods.set(O, dead);
 				}
 				idx = buf.indexOf(needle, idx + 1, 'latin1');
 			}
@@ -130,6 +142,10 @@ function createLoopDetector(config) {
 					if(verify(result.periodSamples, result.firstSeenAt)) {
 						result.confirmed = true;
 					} else {
+						// Failed over a larger region — dead forever.
+						const dead = deadPeriods.get(result.firstSeenAt) || new Set();
+						dead.add(result.periodSamples);
+						deadPeriods.set(result.firstSeenAt, dead);
 						result = null;
 					}
 				}

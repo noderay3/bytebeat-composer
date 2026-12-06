@@ -37,6 +37,7 @@ export async function analyzeTrack(track, config) {
 		sampleCount: 0,
 		distinctBytesSeen: 0,
 		longestConstantRun: 0,
+		silenceGap: null,
 		note: null
 	};
 
@@ -64,7 +65,11 @@ export async function analyzeTrack(track, config) {
 	let cutoff = null;
 	let prev = null;
 	let run = 0;
+	let runStart = 0;
 	let longestRun = 0;
+	// Longest survived silence gap (constant run the track came back
+	// from), ≥ 1 s — the radio trims these at loop ends.
+	let silenceGap = null;
 	const seen = new Uint8Array(256);
 
 	const feedSample = (v, t) => {
@@ -77,7 +82,13 @@ export async function analyzeTrack(track, config) {
 			run++;
 			if(run > longestRun) longestRun = run;
 		} else {
+			// Run ended: the track came back from `run` constant samples.
+			if(run >= config.sampleRate &&
+				(!silenceGap || run > silenceGap.samples)) {
+				silenceGap = { start: runStart, samples: run };
+			}
 			run = 1;
+			runStart = t;
 			if(longestRun === 0) longestRun = 1;
 		}
 		prev = v;
@@ -154,6 +165,7 @@ export async function analyzeTrack(track, config) {
 		sampleCount,
 		distinctBytesSeen: distinct,
 		longestConstantRun: longestRun,
+		silenceGap,
 		note,
 		wallClockMs: Date.now() - start
 	};

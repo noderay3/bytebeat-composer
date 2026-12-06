@@ -37,6 +37,7 @@ function skeleton(track, verdict, wallClockMs = 0) {
 		sampleCount: 0,
 		distinctBytesSeen: 0,
 		longestConstantRun: 0,
+		silenceGap: null,
 		note: null,
 		wallClockMs
 	};

@@ -51,9 +51,9 @@ const { DEFAULT_CONFIG, resolveConfig } = await import(CONFIG_PATH);
 check('resolveConfig fills defaults and derives constantRunLimit', () => {
 	const c = resolveConfig({}, 8000);
 	ok(c.windowSize === 1024 && c.maxSamples === 4800000, 'defaults not filled');
-	// 15 s dead-silence floor: tracks that pause a few seconds and come
-	// back with a varied repeat must not be declared CUTOFF.
-	ok(c.constantRunLimit === 120000, `constantRunLimit ${ c.constantRunLimit } !== 120000`);
+	// 5 min dead-silence floor: silence gaps up to 5 minutes are survived
+	// (flagged, not fatal); only ≥ 5 min of dead silence is a CUTOFF.
+	ok(c.constantRunLimit === 2400000, `constantRunLimit ${ c.constantRunLimit } !== 2400000`);
 	ok(c.loopMinPeriod === 32 && c.loopMinRepeats === 2, 'loop thresholds not defaulted');
 	ok(c.timeoutMs === 60000, 'timeoutMs not defaulted');
 });
@@ -229,9 +229,9 @@ check('loop detector: -1 error markers hash as 0, no false LOOP', () => {
 	eq(ld.verdict(), null, 'error run produced LOOP');
 });
 
-check('constant-run: 2000 varied + 120001 identical → CUTOFF 2000', () => {
+check('constant-run: 2000 varied + 2400001 identical → CUTOFF 2000', () => {
 	const cd = createConstantRunDetector(resolveConfig({}, 8000));
-	const bytes = new Int16Array(122001);
+	const bytes = new Int16Array(2402001);
 	bytes.set(lcgBytes(2000, 3));
 	bytes.fill(7, 2000);
 	feed(cd, bytes);
@@ -563,12 +563,32 @@ check('player: periodIndex counts period multiples crossed', () => {
 	eq(periodIndex(12288, 4096), 3, 'third boundary');
 });
 
-check('analyze: 3s mid-track silence then resume → NOT CUTOFF', async () => {
+check('analyze: 3s mid-track silence then resume → NOT CUTOFF, gap flagged', async () => {
 	// Regression: tracks that pause a few seconds and come back with a
 	// varied repeat were declared dead at the 2s constant-run limit.
-	const track = mkTrack('t < 8000 ? t : t < 32000 ? 0 : t');
+	// (t+1 in the tail: t=32000 & 255 === 0 would extend the gap by 1.)
+	const track = mkTrack('t < 8000 ? t : t < 32000 ? 0 : t + 1');
 	const r = await analyzeTrack(track, resolveConfig({}, 8000));
 	ok(r.verdict.kind !== 'CUTOFF', `false CUTOFF: ${ JSON.stringify(r.verdict) }`);
+	ok(r.silenceGap && r.silenceGap.start === 8000, `silenceGap ${ JSON.stringify(r.silenceGap) }`);
+	eq(r.silenceGap.samples, 24000, 'gap samples');
+});
+
+check('analyze: LOOP whose period contains a silence gap → LOOP + flag', async () => {
+	// 6 s period at 8 kHz: 1 s of silence, 5 s of audio, repeating.
+	const track = mkTrack('t % 48000 < 8000 ? 0 : t % 48000');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'LOOP', `verdict ${ r.verdict.kind }`);
+	eq(r.verdict.periodSamples, 48000, 'periodSamples');
+	ok(r.silenceGap && r.silenceGap.samples === 8000, `silenceGap ${ JSON.stringify(r.silenceGap) }`);
+});
+
+check('analyze: sub-second blips are not silence gaps', async () => {
+	// 0.5 s constant run inside an otherwise varied track — below the
+	// 1 s gap threshold, no flag.
+	const track = mkTrack('t < 8000 ? t : t < 12000 ? 5 : t');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	eq(r.silenceGap, null, `silenceGap ${ JSON.stringify(r.silenceGap) }`);
 });
 
 check('analyze: 16s dead silence → CUTOFF at silence start', async () => {

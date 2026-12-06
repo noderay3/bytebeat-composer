@@ -84,6 +84,7 @@ function render() {
 			[r.track.code.slice(0, 60), 'code'],
 			[r.track.mode, ''],
 			[v.kind, ''],
+			[r.silenceGap ? fmtSeconds(r.silenceGap.samples, r.track.sampleRate) : '', 'num'],
 			[v.kind === 'LOOP' ? v.periodSamples
 			: v.kind === 'CUTOFF' ? v.endSample : '', 'num'],
 			[v.confidence != null ? v.confidence.toFixed(2) : '', 'num'],
