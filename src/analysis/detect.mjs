@@ -74,12 +74,21 @@ function createLoopDetector(config) {
 				const p = idx - O;
 				// Pre-filter: candidates below loopMinPeriod always reduce
 				// below it (divisors only shrink) — skip without verify.
-				// loopMinRepeats: the verified region must hold at least
-				// that many full periods before we believe a LOOP.
-				if(p >= loopMinPeriod && (N - O) >= loopMinRepeats * p && verify(p, O)) {
+				// loopMinRepeats + 1 occurrences: the verified region
+				// [O, len-p) must hold ≥ loopMinRepeats comparison
+				// periods. (N-O) ≥ loopMinRepeats*p would leave only ONE
+				// — a drifting signal can coincide over a single period
+				// (ff248613 false LOOP at 8192, true 65536).
+				if(p >= loopMinPeriod && (N - O) >= (loopMinRepeats + 1) * p && verify(p, O)) {
 					const best = reduce(p, O);
 					if(best >= loopMinPeriod) {
-						result = { kind: 'LOOP', periodSamples: best, firstSeenAt: O };
+						// Fires immediately but UNCONFIRMED — a drifting
+						// signal can coincide over a few periods
+						// (ff248613: 8192-periodic for 3 periods, true
+						// period 65536). The orchestrator only early-exits
+						// on confirmed verdicts; the next checkpoint
+						// re-verifies and confirms or retracts.
+						result = { kind: 'LOOP', periodSamples: best, firstSeenAt: O, confirmed: false };
 						return;
 					}
 					// reduce < loopMinPeriod ⇒ the true period from this
@@ -93,8 +102,11 @@ function createLoopDetector(config) {
 	};
 
 	return {
-		feed(byte, _index) {
-			if(result || len >= maxSamples) return;
+		feed(byte) {
+			// Keep buffering while a candidate is unconfirmed — the
+			// re-verification needs the grown buffer.
+			if(result && result.confirmed) return;
+			if(len >= maxSamples) return;
 			if(len === buf.length) grow();
 			// Error/NaN markers (-1) hash as 0 — old render() semantics.
 			buf[len++] = byte < 0 ? 0 : byte & 255;
@@ -107,14 +119,23 @@ function createLoopDetector(config) {
 				for(let k = 0; k < W; k++) h = (Math.imul(h, 31) + buf[base + k]) | 0;
 				if(windowHashes.has(h)) hashHits++;
 				else windowHashes.set(h, wc - 1);
+				// Re-verify an unconfirmed candidate against the grown
+				// buffer: confirm (evidence doubled) or retract (drift).
+				if(result && !result.confirmed) {
+					if(verify(result.periodSamples, result.firstSeenAt)) {
+						result.confirmed = true;
+					} else {
+						result = null;
+					}
+				}
 				// Checkpoint schedule: every window early (small periods
 				// need only 2p samples), then powers of two — a period-p
 				// loop becomes verifiable at buffer 2p, so doubling
 				// detection is at most 2× late and cost stays ~linear.
-				if(wc <= EARLY_CHECKPOINTS || (wc & (wc - 1)) === 0) search();
+				if(!result && (wc <= EARLY_CHECKPOINTS || (wc & (wc - 1)) === 0)) search();
 				// Final search: periods in (N/4, N/2] would otherwise
 				// be missed when maxSamples isn't a window power of two.
-				if(len === maxSamples && windowsComplete === wc) search();
+				if(!result && len === maxSamples && windowsComplete === wc) search();
 			}
 		},
 		verdict() {

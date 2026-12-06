@@ -514,6 +514,16 @@ check('analyze: self-similar fractal melody stays ~linear (no search blowup)', a
 	ok(r.verdict.kind === 'PRACTICALLY_INFINITE', `verdict ${ r.verdict.kind }`);
 });
 
+check('analyze: drifting signal not fooled by short-region coincidence', async () => {
+	// Regression: first 16384 samples of this track look 8192-periodic,
+	// then drift; the true period is 65536. verify needs ≥ 2 comparison
+	// periods (loopMinRepeats + 1 occurrences), not 1.
+	const track = mkTrack('17*t|(t>>2)+(t&32768?13:14)*t|t>>3|t>>5');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'LOOP', `verdict ${ r.verdict.kind }`);
+	eq(r.verdict.periodSamples, 65536, `periodSamples ${ r.verdict.periodSamples }`);
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();

@@ -104,13 +104,14 @@ export async function analyzeTrack(track, config) {
 			}
 		}
 		// Early exit, per chunk: CUTOFF always stops; LOOP stops only
-		// when no constant run is in progress (a signal that just went
-		// constant will trip the constant-run detector shortly, and
-		// CUTOFF must win).
+		// when confirmed (survived a re-verification against a doubled
+		// buffer) and no constant run is in progress (a signal that
+		// just went constant will trip the constant-run detector
+		// shortly, and CUTOFF must win).
 		cutoff = constDet.verdict();
 		if(cutoff) break stream;
 		loop = loopDet.verdict();
-		if(loop && run === 0) break stream;
+		if(loop && loop.confirmed && run === 0) break stream;
 	}
 
 	// CUTOFF post-pass: did a loop exist before the cutoff? The streaming
@@ -131,8 +132,10 @@ export async function analyzeTrack(track, config) {
 		verdict = { kind: 'CUTOFF', endSample: cutoff.endSample, confidence: 0.9 };
 		if(truncatedLoop) note = `truncated loop ${ truncatedLoop.periodSamples }`;
 	} else if(loop) {
+		// Strip the internal confirmed flag — not part of the pinned
+		// AnalysisResult shape.
 		verdict = {
-			kind: 'LOOP',
+			kind: loop.kind,
 			periodSamples: loop.periodSamples,
 			firstSeenAt: loop.firstSeenAt,
 			confidence: loopConfidence(loop.periodSamples, base.symbolicPeriod)
