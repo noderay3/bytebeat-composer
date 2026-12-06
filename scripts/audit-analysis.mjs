@@ -74,6 +74,54 @@ check('DEFAULT_CONFIG is the untouched default object', () => {
 	ok(resolveConfig({}, 8000).constantRunLimitSec === DEFAULT_CONFIG.constantRunLimitSec, 'sec field');
 });
 
+// --- Eval ----------------------------------------------------------
+
+const EVAL_PATH = resolve(__dirname, '../src/analysis/eval.mjs');
+const { compileFormula, cleanupGlobals } = await import(EVAL_PATH);
+
+check('Bytebeat: identity wraps at 256', () => {
+	const f = compileFormula('t', 'Bytebeat', 8000);
+	eq([0, 1, 2, 255, 256].map(f).join(), '0,1,2,255,0', 'byte truncation');
+});
+
+check('Signed Bytebeat: v → (v + 128) & 255', () => {
+	const s = compileFormula('-t', 'Signed Bytebeat', 8000);
+	ok(s(0) === 128 && s(1) === 127 && s(128) === 0 && s(129) === 255, 'signed conversion wrong');
+});
+
+check('Floatbeat: sin(2π·440·t/8000) has byte period 200', () => {
+	const g = compileFormula('sin(2 * PI * 440 * t / 8000)', 'Floatbeat', 8000);
+	ok(g(0) === 128 && g(200) === g(0) && g(201) === g(1), 'floatbeat conversion/period wrong');
+});
+
+check('Funcbeat: factory body returns fn(t, sampleRate)', () => {
+	// t arrives in seconds; t*sr reconstructs the sample index. Square
+	// wave → exact bytes, no float-rounding fragility.
+	const g = compileFormula('return (t, sr) => t * sr % 2 < 1 ? 1 : -1', 'Funcbeat', 8000);
+	ok(g(0) === 255 && g(1) === 0 && g(2) === 255 && g(3) === 0, 'funcbeat factory convention wrong');
+});
+
+check('NaN result → -1', () => {
+	eq(compileFormula('t % 0', 'Bytebeat', 8000)(5), -1, 'NaN marker');
+});
+
+check('compile error throws to caller', () => {
+	let threw = false;
+	try {
+		compileFormula('(((', 'Bytebeat', 8000);
+	} catch(_) {
+		threw = true;
+	}
+	ok(threw, 'bad formula did not throw');
+});
+
+check('cleanupGlobals removes keys added to globalThis', () => {
+	const pre = new Set(Object.getOwnPropertyNames(globalThis));
+	globalThis.__leak = 1;
+	cleanupGlobals(pre);
+	ok(!('__leak' in globalThis), 'leaked key survived');
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();
