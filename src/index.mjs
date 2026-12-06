@@ -1187,13 +1187,28 @@ globalThis.bytebeat = new class {
 			if(!on || !('Notification' in window) || Notification.permission !== 'granted') return;
 			const title = (t.description && String(t.description).trim()) ||
 				(t.code ? String(t.code).slice(0, 60) : 'bytebeat');
+			// macOS Chrome toasts always show the Chrome app icon (the
+			// icon param is ignored there), so the metadata rides in the
+			// body text instead: author, mode/Hz, rating chips, code.
+			const r = radio.getRating(trackKey(t));
+			let chips = '';
+			if(r.favorite) chips += '⭐';
+			if(r.rating === 'up') chips += ' 👍';
+			else if(r.rating === 'down') chips += ' 👎';
+			const info = [
+				t.author ? `by ${ t.author }` : 'by unknown',
+				[t.mode, t.sampleRate ? `${ Number(t.sampleRate) }Hz` : ''].filter(Boolean).join(' · ')
+			].filter(Boolean).join(' — ');
+			const codeLine = t.code ? String(t.code).slice(0, 60) : '';
+			const body = `${ info }${ chips ? ` ${ chips }` : '' }\n${ codeLine }`;
 			// Icon only if the cached card is THIS track's — otherwise the
 			// toast would show the previous track's card (the async render
-			// can't have landed yet for a just-started track).
+			// can't have landed yet for a just-started track). Kept for
+			// platforms that do render it (Windows).
 			const card = this._lastCard;
 			const icon = card && card.key === trackKey(t) ? card.url : undefined;
 			const n = new Notification(title, {
-				body: `by ${ t.author || 'unknown' }`,
+				body,
 				icon,
 				tag: 'coderadio-now-playing',
 				silent: true
