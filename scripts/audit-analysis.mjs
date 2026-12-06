@@ -51,7 +51,9 @@ const { DEFAULT_CONFIG, resolveConfig } = await import(CONFIG_PATH);
 check('resolveConfig fills defaults and derives constantRunLimit', () => {
 	const c = resolveConfig({}, 8000);
 	ok(c.windowSize === 1024 && c.maxSamples === 4800000, 'defaults not filled');
-	ok(c.constantRunLimit === 16000, `constantRunLimit ${ c.constantRunLimit } !== 16000`);
+	// 15 s dead-silence floor: tracks that pause a few seconds and come
+	// back with a varied repeat must not be declared CUTOFF.
+	ok(c.constantRunLimit === 120000, `constantRunLimit ${ c.constantRunLimit } !== 120000`);
 	ok(c.loopMinPeriod === 32 && c.loopMinRepeats === 2, 'loop thresholds not defaulted');
 	ok(c.timeoutMs === 60000, 'timeoutMs not defaulted');
 });
@@ -227,9 +229,9 @@ check('loop detector: -1 error markers hash as 0, no false LOOP', () => {
 	eq(ld.verdict(), null, 'error run produced LOOP');
 });
 
-check('constant-run: 2000 varied + 16001 identical → CUTOFF 2000', () => {
+check('constant-run: 2000 varied + 120001 identical → CUTOFF 2000', () => {
 	const cd = createConstantRunDetector(resolveConfig({}, 8000));
-	const bytes = new Int16Array(18001);
+	const bytes = new Int16Array(122001);
 	bytes.set(lcgBytes(2000, 3));
 	bytes.fill(7, 2000);
 	feed(cd, bytes);
@@ -559,6 +561,21 @@ check('player: periodIndex counts period multiples crossed', () => {
 	eq(periodIndex(4095, 4096), 0, 'just before first');
 	eq(periodIndex(4096, 4096), 1, 'first boundary');
 	eq(periodIndex(12288, 4096), 3, 'third boundary');
+});
+
+check('analyze: 3s mid-track silence then resume → NOT CUTOFF', async () => {
+	// Regression: tracks that pause a few seconds and come back with a
+	// varied repeat were declared dead at the 2s constant-run limit.
+	const track = mkTrack('t < 8000 ? t : t < 32000 ? 0 : t');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	ok(r.verdict.kind !== 'CUTOFF', `false CUTOFF: ${ JSON.stringify(r.verdict) }`);
+});
+
+check('analyze: 16s dead silence → CUTOFF at silence start', async () => {
+	const track = mkTrack('t < 8000 ? t : 0');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'CUTOFF', `verdict ${ r.verdict.kind }`);
+	eq(r.verdict.endSample, 8000, 'endSample');
 });
 
 // --- report --------------------------------------------------------

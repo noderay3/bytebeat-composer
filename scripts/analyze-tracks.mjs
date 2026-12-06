@@ -20,6 +20,7 @@ function parseArgs(argv) {
 		maxSamples: DEFAULT_CONFIG.maxSamples,
 		workers: 4,
 		timeoutMs: DEFAULT_CONFIG.timeoutMs,
+		constantRunSec: DEFAULT_CONFIG.constantRunLimitSec,
 		skip: 0,
 		limit: Infinity
 	};
@@ -32,6 +33,7 @@ function parseArgs(argv) {
 		else if(k === '--max-samples') args.maxSamples = Number(argv[++i]);
 		else if(k === '--workers') args.workers = Number(argv[++i]);
 		else if(k === '--timeout-ms') args.timeoutMs = Number(argv[++i]);
+		else if(k === '--constant-run-sec') args.constantRunSec = Number(argv[++i]);
 		else if(k === '--skip') args.skip = Number(argv[++i]);
 		else if(k === '--limit') args.limit = Number(argv[++i]);
 		else throw new Error(`unknown flag: ${ k }`);
@@ -83,7 +85,11 @@ async function main() {
 		while(idx < selected.length) {
 			const track = selected[idx++];
 			const config = resolveConfig(
-				{ maxSamples: args.maxSamples, timeoutMs: args.timeoutMs },
+				{
+					maxSamples: args.maxSamples,
+					timeoutMs: args.timeoutMs,
+					constantRunLimitSec: args.constantRunSec
+				},
 				track.sampleRate
 			);
 			const r = await runInWorker(track, config);
@@ -101,6 +107,7 @@ async function main() {
 			config: {
 				maxSamples: args.maxSamples,
 				timeoutMs: args.timeoutMs,
+				constantRunLimitSec: args.constantRunSec,
 				workers: args.workers
 			}
 		},
