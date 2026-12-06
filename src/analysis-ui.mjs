@@ -81,7 +81,7 @@ function render() {
 			[r.track.name, ''],
 			[v.kind === 'LOOP' ? fmtSeconds(v.periodSamples, r.track.sampleRate)
 			: v.kind === 'CUTOFF' ? fmtSeconds(v.endSample, r.track.sampleRate) : '', 'num'],
-			[r.track.code.slice(0, 60), 'code'],
+			[r.track.code ? r.track.code.slice(0, 60) : '(no code)', 'code'],
 			[r.track.mode, ''],
 			[v.kind, ''],
 			[r.silenceGap ? fmtSeconds(r.silenceGap.samples, r.track.sampleRate) : '', 'num'],
@@ -129,6 +129,13 @@ const player = new AnalysisPlayer({
 });
 
 async function togglePlay(r, btn) {
+	// Published snapshot truncates huge source codes — playing one would
+	// compile to something wrong, so refuse with an explanation.
+	if(r.track.codeTruncated) {
+		document.getElementById('player-error').textContent =
+			'code truncated in published snapshot — run the analyzer locally to play this track';
+		return;
+	}
 	if(state.playingId === r.trackId) {
 		player.stop();
 		state.playingId = null;
@@ -147,6 +154,7 @@ async function togglePlay(r, btn) {
 	document.getElementById('player-clock').textContent = 't 0.000 s';
 	document.getElementById('player-sample').textContent = '(sample 0)';
 	render();
+	// codeTruncated guard lives at the top of togglePlay.
 	try {
 		await player.play(r.track);
 	} catch(e) {
@@ -155,12 +163,19 @@ async function togglePlay(r, btn) {
 }
 
 async function boot() {
-	let doc;
-	try {
-		const res = await fetch('./analysis-results.json');
-		if(!res.ok) throw new Error(res.status);
-		doc = await res.json();
-	} catch(_) {
+	// Local runs write analysis-results.json (gitignored); the repo ships
+	// a trimmed analysis-results.snapshot.json so the live page works.
+	let doc = null;
+	for(const path of ['./analysis-results.json', './analysis-results.snapshot.json']) {
+		try {
+			const res = await fetch(path);
+			if(res.ok) {
+				doc = await res.json();
+				break;
+			}
+		} catch(_) { /* try next */ }
+	}
+	if(!doc) {
 		document.getElementById('empty').classList.remove('is-hidden');
 		document.getElementById('table').classList.add('is-hidden');
 		return;
