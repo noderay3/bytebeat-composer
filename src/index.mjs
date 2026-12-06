@@ -131,6 +131,7 @@ globalThis.bytebeat = new class {
 		this.isLagging = false;
 		this.isPlaying = false;
 		this.isRecording = false;
+		this._hlHadRanges = false;
 		this.lastUpdateTime = 0;
 		this.mode = 'Bytebeat';
 		this.playbackSpeed = 1;
@@ -736,6 +737,13 @@ globalThis.bytebeat = new class {
 		midi.setVirtualNotes([]);
 		this._syncMidiRatio();
 	}
+	/// Clear highlight canvas + editor decorations — used when
+	/// highlighting turns off mid-playback (master switch or last
+	/// per-mode toggle) or while paused, where no audio frames run.
+	_clearHighlightRanges() {
+		editor.clearActiveRanges();
+		if(codeCanvas) codeCanvas.tick([]);
+	}
 	/// Master highlight toggle's grey-out: the per-mode checkboxes keep
 	/// their state but can't be changed while the master is off.
 	_setHlSubEnabled(on) {
@@ -805,22 +813,20 @@ globalThis.bytebeat = new class {
 						localStorage.setItem('coderadio.hlMaster', hlMaster.checked ? '1' : '0');
 					} catch(_) {}
 					this._setHlSubEnabled(hlMaster.checked);
-					// The render consumer only updates on truthy tick()
-					// results — without this the last stripes/glows stay
-					// frozen on screen until the track stops.
-					if(!hlMaster.checked) {
-						editor.clearActiveRanges();
-						if(codeCanvas) codeCanvas.tick([]);
-					}
+					if(!hlMaster.checked) this._clearHighlightRanges();
 				});
 				this._setHlSubEnabled(highlighter.master);
 			}
-			// Live code highlighting — per-mode toggles
+			// Live code highlighting — per-mode toggles. Turning the last
+			// one off disables highlighting entirely (enabled goes false);
+			// clear the stale ranges then, since the render consumer only
+			// repaints on truthy tick() results.
 			const hlTernary = document.getElementById('setting-hl-ternary');
 			if(hlTernary) {
 				hlTernary.addEventListener('change', () => {
 					highlighter.ternary = hlTernary.checked;
 					try { localStorage.setItem('coderadio.hlTernary', hlTernary.checked ? '1' : '0'); } catch(_) {}
+					if(!highlighter.enabled) this._clearHighlightRanges();
 				});
 			}
 			const hlSC = document.getElementById('setting-hl-shortcircuit');
@@ -828,6 +834,7 @@ globalThis.bytebeat = new class {
 				hlSC.addEventListener('change', () => {
 					highlighter.shortCircuit = hlSC.checked;
 					try { localStorage.setItem('coderadio.hlShortCircuit', hlSC.checked ? '1' : '0'); } catch(_) {}
+					if(!highlighter.enabled) this._clearHighlightRanges();
 				});
 			}
 			const hlShift = document.getElementById('setting-hl-bitshift');
@@ -835,6 +842,7 @@ globalThis.bytebeat = new class {
 				hlShift.addEventListener('change', () => {
 					highlighter.bitShift = hlShift.checked;
 					try { localStorage.setItem('coderadio.hlBitShift', hlShift.checked ? '1' : '0'); } catch(_) {}
+					if(!highlighter.enabled) this._clearHighlightRanges();
 				});
 			}
 			const hlGlow = document.getElementById('setting-hl-opglow');
@@ -842,6 +850,7 @@ globalThis.bytebeat = new class {
 				hlGlow.addEventListener('change', () => {
 					highlighter.operatorGlow = hlGlow.checked;
 					try { localStorage.setItem('coderadio.hlOpGlow', hlGlow.checked ? '1' : '0'); } catch(_) {}
+					if(!highlighter.enabled) this._clearHighlightRanges();
 				});
 			}
 			// Track types — which modes the shuffle pool draws from.
@@ -1366,6 +1375,13 @@ globalThis.bytebeat = new class {
 			if (ranges) {
 				if (codeCanvas) codeCanvas.tick(ranges, byteSample);
 				editor.setActiveRanges(ranges);
+				this._hlHadRanges = true;
+			} else if(this._hlHadRanges && !highlighter.enabled) {
+				// Highlighting turned off mid-playback (master switch or
+				// the last per-mode toggle): the truthy-gated block above
+				// would otherwise leave the last stripes/glows frozen.
+				this._clearHighlightRanges();
+				this._hlHadRanges = false;
 			}
 		}
 		if(data.pcm) {
