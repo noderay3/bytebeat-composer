@@ -580,12 +580,9 @@ globalThis.bytebeat = new class {
 		};
 		apply('control-shuffle',  radio.modes.shuffle);
 		apply('control-lock-fav', radio.modes.lockFavorites);
-		const curateBtn = apply('control-curate', radio.modes.curate);
-		if(curateBtn) {
-			curateBtn.title = radio.modes.curate
-				? 'Curate mode — even shuffle'
-				: 'Curate mode — 👍 tracks play 3×';
-		}
+		apply('control-curate', radio.modes.curate);
+		// Title is static in index.html — the button's meaning doesn't
+		// change with its state, only its pressed style does.
 		ui.initElements();
 		scope.initElements();
 		library.initElements();
