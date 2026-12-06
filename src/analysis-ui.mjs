@@ -5,11 +5,15 @@
 
 const MAX_SAMPLES_DEFAULT = 4800000;
 
+import { fmtClock, verdictRef, periodIndex, AnalysisPlayer } from './analysis-player.mjs';
+
 const state = {
 	rows: [],
 	verdict: '',
 	mismatchesOnly: false,
-	errorsOnly: false
+	errorsOnly: false,
+	playingId: null,
+	lastPeriodIdx: 0
 };
 
 function fmtSeconds(samples, sampleRate) {
@@ -62,16 +66,26 @@ function render() {
 			: v.message;
 		const tr = document.createElement('tr');
 		tr.title = `${ VERDICT_META[v.kind] ? VERDICT_META[v.kind][1] : v.kind } — ${ detail }`;
+		tr.dataset.trackId = r.trackId;
+		// Play button cell
+		const playTd = document.createElement('td');
+		const playBtn = document.createElement('button');
+		playBtn.className = 'play-btn';
+		playBtn.textContent = state.playingId === r.trackId ? '⏹' : '▶';
+		playBtn.title = state.playingId === r.trackId ? 'stop' : 'play';
+		playBtn.addEventListener('click', () => togglePlay(r, playBtn));
+		playTd.appendChild(playBtn);
+		tr.appendChild(playTd);
 		const cells = [
 			[icon, 'icon'],
 			[r.track.name, ''],
+			[v.kind === 'LOOP' ? fmtSeconds(v.periodSamples, r.track.sampleRate)
+			: v.kind === 'CUTOFF' ? fmtSeconds(v.endSample, r.track.sampleRate) : '', 'num'],
 			[r.track.code.slice(0, 60), 'code'],
 			[r.track.mode, ''],
 			[v.kind, ''],
 			[v.kind === 'LOOP' ? v.periodSamples
 			: v.kind === 'CUTOFF' ? v.endSample : '', 'num'],
-			[v.kind === 'LOOP' ? fmtSeconds(v.periodSamples, r.track.sampleRate)
-			: v.kind === 'CUTOFF' ? fmtSeconds(v.endSample, r.track.sampleRate) : '', 'num'],
 			[v.confidence != null ? v.confidence.toFixed(2) : '', 'num'],
 			[r.symbolicPeriod != null ? r.symbolicPeriod : '', 'num'],
 			[badge, cls],
@@ -84,6 +98,58 @@ function render() {
 			tr.appendChild(td);
 		}
 		body.appendChild(tr);
+	}
+}
+
+// --- player --------------------------------------------------------
+
+const player = new AnalysisPlayer({
+	onTick(byteSample) {
+		const { track } = player;
+		document.getElementById('player-clock').textContent = `t ${ fmtClock(byteSample, track.sampleRate) }`;
+		document.getElementById('player-sample').textContent = `(sample ${ byteSample })`;
+		// Flash on each claimed period boundary — visual confirmation
+		// that the audio repeats where the analysis says it does.
+		const v = track.verdict;
+		if(v.kind === 'LOOP') {
+			const idx = periodIndex(byteSample, v.periodSamples);
+			if(idx !== state.lastPeriodIdx && idx > 0) {
+				const clock = document.getElementById('player-clock');
+				clock.classList.add('flash');
+				setTimeout(() => clock.classList.remove('flash'), 120);
+			}
+			state.lastPeriodIdx = idx;
+		}
+	},
+	onError(err) {
+		document.getElementById('player-error').textContent =
+			`${ err.isCompiled ? 'compile' : 'runtime' }: ${ err.message }`;
+	}
+});
+
+async function togglePlay(r, btn) {
+	if(state.playingId === r.trackId) {
+		player.stop();
+		state.playingId = null;
+		btn.textContent = '▶';
+		btn.classList.remove('playing');
+		return;
+	}
+	// Reset any other playing button (full re-render is simplest).
+	state.playingId = r.trackId;
+	state.lastPeriodIdx = 0;
+	document.getElementById('player').classList.remove('is-hidden');
+	document.getElementById('player-name').textContent =
+		`${ r.track.name || '(untitled)' } — ${ r.track.mode } @ ${ r.track.sampleRate } Hz`;
+	document.getElementById('player-ref').textContent = verdictRef(r.verdict, r.track.sampleRate);
+	document.getElementById('player-error').textContent = '';
+	document.getElementById('player-clock').textContent = 't 0.000 s';
+	document.getElementById('player-sample').textContent = '(sample 0)';
+	render();
+	try {
+		await player.play(r.track);
+	} catch(e) {
+		document.getElementById('player-error').textContent = `audio: ${ e.message }`;
 	}
 }
 
@@ -111,6 +177,11 @@ async function boot() {
 	});
 	document.getElementById('filter-errors').addEventListener('change', e => {
 		state.errorsOnly = e.target.checked;
+		render();
+	});
+	document.getElementById('player-stop').addEventListener('click', () => {
+		player.stop();
+		state.playingId = null;
 		render();
 	});
 	render();

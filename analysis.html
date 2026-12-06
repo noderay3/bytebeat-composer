@@ -20,6 +20,17 @@
 		.match-bad { color: #d9534f; }
 		.match-none { color: #555; }
 		.empty { color: #8b93a0; margin: 40px 0; }
+		.is-hidden { display: none; }
+		#player { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 16px; align-items: baseline;
+			background: #12141a; border-top: 1px solid #2a2a2a; padding: 10px 20px; font-size: 14px; }
+		#player-name { color: #8b93a0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		#player-clock { font-family: Menlo, monospace; font-size: 18px; min-width: 110px; }
+		#player-clock.flash { color: #ffd75e; }
+		#player-sample { font-family: Menlo, monospace; color: #8b93a0; }
+		#player-ref { color: #7ec8a0; }
+		#player-error { color: #d9534f; }
+		.play-btn { cursor: pointer; background: none; border: none; color: #7ec8a0; font-size: 13px; padding: 0 4px; }
+		.play-btn.playing { color: #d9534f; }
 	</style>
 </head>
 <body>
@@ -36,12 +47,20 @@
 		<label><input type="checkbox" id="filter-errors"> errors only</label>
 		<span id="count"></span>
 	</div>
+	<div id="player" class="is-hidden">
+		<button id="player-stop" title="stop">⏹</button>
+		<span id="player-name"></span>
+		<span id="player-clock">t 0.000 s</span>
+		<span id="player-sample"></span>
+		<span id="player-ref"></span>
+		<span id="player-error"></span>
+	</div>
 	<div id="empty" class="empty is-hidden">No results — run
 		<code>node scripts/analyze-tracks.mjs</code> to generate analysis-results.json.</div>
 	<table id="table">
 		<thead><tr>
-			<th></th><th>name</th><th>formula</th><th>mode</th><th>verdict</th>
-			<th>period/end</th><th>seconds</th><th>conf</th><th>symbolic</th><th>match</th><th>ms</th>
+			<th></th><th></th><th>name</th><th>seconds</th><th>formula</th><th>mode</th><th>verdict</th>
+			<th>period/end</th><th>conf</th><th>symbolic</th><th>match</th><th>ms</th>
 		</tr></thead>
 		<tbody id="rows"></tbody>
 	</table>

@@ -536,6 +536,31 @@ check('analyze: slow-drift track does not fire a shallow LOOP', async () => {
 		`false shallow LOOP: ${ JSON.stringify(r.verdict) }`);
 });
 
+// --- Player helpers ------------------------------------------------
+
+const PLAYER_PATH = resolve(__dirname, '../src/analysis-player.mjs');
+const { fmtClock, verdictRef, periodIndex } = await import(PLAYER_PATH);
+
+check('player: fmtClock is human-readable seconds', () => {
+	eq(fmtClock(0, 8000), '0.000 s', 'zero');
+	eq(fmtClock(98760, 8000), '12.345 s', '98760 @ 8k');
+	eq(fmtClock(4800000, 8000), '600.000 s', 'full window');
+});
+
+check('player: verdictRef per kind', () => {
+	eq(verdictRef({ kind: 'LOOP', periodSamples: 4096 }, 8000), 'repeats every 0.512 s (4096)', 'LOOP');
+	eq(verdictRef({ kind: 'CUTOFF', endSample: 98048 }, 8000), 'ends at 12.256 s (98048)', 'CUTOFF');
+	ok(/no expected end or repeat/.test(verdictRef({ kind: 'PRACTICALLY_INFINITE', samplesObserved: 4800000 }, 8000)), 'PI');
+	eq(verdictRef({ kind: 'ERROR', message: 'timeout' }, 8000), 'error: timeout', 'ERROR');
+});
+
+check('player: periodIndex counts period multiples crossed', () => {
+	eq(periodIndex(0, 4096), 0, 'at start');
+	eq(periodIndex(4095, 4096), 0, 'just before first');
+	eq(periodIndex(4096, 4096), 1, 'first boundary');
+	eq(periodIndex(12288, 4096), 3, 'third boundary');
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();
