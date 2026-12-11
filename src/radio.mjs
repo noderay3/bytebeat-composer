@@ -32,10 +32,13 @@
 // - Shuffle weighted-random from the active pool; previous walks back
 //   through a ring-buffer history.
 
+import { getAnalysis } from './analysis-data.mjs';
+
 const STORAGE_RATINGS = 'coderadio.ratings';
 const STORAGE_MODES   = 'coderadio.modes';
 const STORAGE_TYPES   = 'coderadio.types';
 const STORAGE_LAST    = 'coderadio.lastTrack';
+const STORAGE_SKIP_INF = 'coderadio.skipInfinite';
 
 const SHUFFLE_WEIGHT_UP = 3;
 
@@ -75,12 +78,16 @@ export class Radio {
 		// the Fisher-Yates pass.
 		this.shuffledQueue = [];
 		this.shuffledIndex = 0;
+		// Skip infinite/unknown tracks in the shuffle pool (Radio Mode
+		// setting) — the pool then draws from verified loops + cutoffs.
+		this.skipInfinite = false;
 		this.currentTrack = null;
 		this._listeners = new Set();
 		this._universeProvider = () => [];
 		this._loadRatings();
 		this._loadModes();
 		this._loadTypes();
+		this._loadSkipInfinite();
 	}
 
 	/// Plug in a function that returns the array of all currently-known
@@ -229,6 +236,42 @@ export class Radio {
 		return true;
 	}
 
+	/// True when the track has a known finite/looping analysis (loop or
+	/// cutoff) — false for pi and tracks with no analysis entry.
+	_isFiniteTrack(t) {
+		const info = getAnalysis(t);
+		return !!info && info.kind !== 'pi';
+	}
+
+	/// Radio Mode: exclude infinite/unknown tracks from the shuffle pool.
+	/// Returns false (state unchanged) when applying it would empty the
+	/// pool — mirror of setTypeEnabled's last-type guard. lock-favorites
+	/// bypasses the filter entirely (favorites always play).
+	setSkipInfinite(on) {
+		on = !!on;
+		if(on === this.skipInfinite) return true;
+		if(on && !this.modes.lockFavorites) {
+			const pool = this.getActiveList().filter(t =>
+				this.isTypeEnabled(t.mode || 'Bytebeat') && this._isFiniteTrack(t));
+			if(pool.length === 0) return false;
+		}
+		this.skipInfinite = on;
+		try {
+			localStorage.setItem(STORAGE_SKIP_INF, on ? '1' : '0');
+		} catch(_) {}
+		if(this.modes.shuffle) this._buildShuffleQueue();
+		this._emit({ type: 'skipInfinite', value: on });
+		return true;
+	}
+
+	_loadSkipInfinite() {
+		try {
+			this.skipInfinite = localStorage.getItem(STORAGE_SKIP_INF) === '1';
+		} catch(_) {
+			this.skipInfinite = false;
+		}
+	}
+
 	// --- listing ------------------------------------------------------
 
 	/// Tracks that have been favorited. Pulled from the rating store, so
@@ -310,9 +353,12 @@ export class Radio {
 
 	_buildShuffleQueue() {
 		// Type filter lives HERE, not in getActiveList — sequential
-		// next/prev and manual selection stay type-agnostic.
+		// next/prev and manual selection stay type-agnostic. Same
+		// precedent for skip-infinite: shuffle-only, and lock-favorites
+		// bypasses it (favorites always play).
 		const pool = this.getActiveList()
-			.filter(t => this.isTypeEnabled(t.mode || 'Bytebeat'));
+			.filter(t => this.isTypeEnabled(t.mode || 'Bytebeat'))
+			.filter(t => this.modes.lockFavorites || !this.skipInfinite || this._isFiniteTrack(t));
 		// Weight by duplicating thumbs-up tracks SHUFFLE_WEIGHT_UP times.
 		const queue = [];
 		for(const t of pool) {

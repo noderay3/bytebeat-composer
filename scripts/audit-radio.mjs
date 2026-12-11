@@ -516,6 +516,38 @@ test('trim clamped to positive end', () => {
 	ok(effectiveEndSamples(info, { skipSilenceSec: 1 }, 8000) > 0);
 });
 
+// --- skip-infinite pool filter ----------------------------------------
+
+test('skipInfinite filters pi/unknown from the shuffle queue', () => {
+	const loopHash = Object.keys(ANALYSIS_DATA).find(k => ANALYSIS_DATA[k].k === 'loop');
+	const piHash = Object.keys(ANALYSIS_DATA).find(k => ANALYSIS_DATA[k].k === 'pi');
+	const r = new Radio();
+	r.setUniverseProvider(() => [{ hash: loopHash, mode: 'Bytebeat' }, { hash: piHash, mode: 'Bytebeat' }]);
+	r.setMode('shuffle', true);
+	r.setSkipInfinite(true);
+	const keys = r.shuffledQueue.map(t => t.hash);
+	ok(!keys.includes(piHash), 'pi track leaked into shuffle queue');
+	ok(keys.includes(loopHash), 'loop track missing from queue');
+});
+test('lockFavorites bypasses skipInfinite', () => {
+	const piHash = Object.keys(ANALYSIS_DATA).find(k => ANALYSIS_DATA[k].k === 'pi');
+	const r = new Radio();
+	r.setUniverseProvider(() => [{ hash: piHash, mode: 'Bytebeat' }]);
+	r.toggleFavorite({ hash: piHash });
+	r.setMode('shuffle', true);
+	r.setMode('lockFavorites', true);
+	r.setSkipInfinite(true);
+	ok(r.shuffledQueue.some(t => t.hash === piHash), 'favorite pi track dropped despite lock');
+});
+test('skipInfinite rejected when pool would empty', () => {
+	const piHash = Object.keys(ANALYSIS_DATA).find(k => ANALYSIS_DATA[k].k === 'pi');
+	const r = new Radio();
+	r.setUniverseProvider(() => [{ hash: piHash, mode: 'Bytebeat' }]);
+	r.setMode('shuffle', true);
+	eq(r.setSkipInfinite(true), false, 'should reject');
+	eq(r.skipInfinite, false, 'state must not change');
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();
