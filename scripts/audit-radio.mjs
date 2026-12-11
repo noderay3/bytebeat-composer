@@ -471,6 +471,51 @@ test('getAnalysis normalizes and returns null for unknown tracks', () => {
 	eq(getAnalysis(null), null, 'null track should be null');
 });
 
+// --- advance / trim math ---------------------------------------------
+
+const { formatDuration, badgeFor, effectiveEndSamples, computePlayMs }
+	= await import(resolve(__dirname, '../src/radio-advance.mjs'));
+
+// Spec defaults: loops 3, trim on, skip 1 s, cap 120 s, infinite limit 1 h.
+const SETTINGS = {
+	loopsBeforeAdvance: 3,
+	trimSilence: true,
+	skipSilenceSec: 1,
+	maxLoopSec: 120,
+	infiniteLimitSec: 3600
+};
+
+test('formatDuration: sub-10s and long forms', () => {
+	eq(formatDuration(4000, 8000), '0.5s');
+	eq(formatDuration(8000 * 165, 8000), '2:45');
+});
+test('badgeFor: loop, cutoff, pi, unknown, silence tail', () => {
+	eq(badgeFor({ kind: 'loop', periodSamples: 8000 * 12, silenceGapSamples: 0 }, 8000).text, '0:12');
+	eq(badgeFor({ kind: 'cutoff', endSample: 8000 * 201 }, 8000).text, '3:21');
+	eq(badgeFor(null, 8000).text, '∞');
+	ok(badgeFor({ kind: 'loop', periodSamples: 8000, silenceGapSamples: 8000 * 18 }, 8000).title.includes('18s silence'));
+});
+test('unknown track treated as infinite', () => {
+	eq(computePlayMs(null, SETTINGS, 8000), SETTINGS.infiniteLimitSec * 1000);
+});
+test('loop over cap plays once', () => {
+	const info = { kind: 'loop', periodSamples: 8000 * 200, silenceGapSamples: 0 };
+	eq(computePlayMs(info, { ...SETTINGS, maxLoopSec: 120 }, 8000), 200 * 1000);
+});
+test('loops before advancing multiplies trimmed period', () => {
+	const info = { kind: 'loop', periodSamples: 8000 * 10, silenceGapSamples: 8000 * 2 };
+	// trim on, skip 1s: effective period = (10 - 2 + 1) = 9s; 3 loops = 27s
+	eq(computePlayMs(info, { ...SETTINGS, trimSilence: true, skipSilenceSec: 1 }, 8000), 27000);
+});
+test('cutoff plays to end + skip', () => {
+	const info = { kind: 'cutoff', endSample: 8000 * 30 };
+	eq(computePlayMs(info, { ...SETTINGS, skipSilenceSec: 1 }, 8000), 31000);
+});
+test('trim clamped to positive end', () => {
+	const info = { kind: 'loop', periodSamples: 8000, silenceGapSamples: 8000 };
+	ok(effectiveEndSamples(info, { skipSilenceSec: 1 }, 8000) > 0);
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();
