@@ -1327,6 +1327,15 @@ button[name="close"] {
 	box-shadow: inset 0 0 12px rgba(202, 202, 202, 0.5);
 }
 
+/* Track-length readout next to the counter — muted, not editable. */
+.control-counter-total {
+	background: none;
+	box-shadow: none;
+	opacity: 0.55;
+	padding: 0 2px;
+	white-space: nowrap;
+}
+
 /* Zoom + Volume slider pair — fill remaining toolbar space. */
 .coderadio-sliders {
 	display: flex;

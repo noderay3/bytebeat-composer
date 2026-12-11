@@ -11,7 +11,7 @@ import { Visualizer } from './visualizer.mjs';
 import { getCodeFromUrl, getUrlFromCode } from './url.mjs';
 import { Highlighter } from './highlighter.mjs';
 import { getAnalysis } from './analysis-data.mjs';
-import { computePlayMs } from './radio-advance.mjs';
+import { computePlayMs, formatDuration, effectiveEndSamples } from './radio-advance.mjs';
 import { CodeCanvas } from './code-canvas.mjs';
 import { MidiInput } from './midi.mjs';
 import Piano from 'clayton-piano';
@@ -122,7 +122,7 @@ globalThis.bytebeat = new class {
 			drawMode: scope.drawMode,
 			drawScale: scope.drawScale,
 			fftSize: scope.fftSize,
-			isSeconds: false,
+			counterUnits: 't',
 			showAllSongs: library.showAllSongs,
 			srDivisor: 1,
 			themeStyle: 'Default Dark',
@@ -317,6 +317,10 @@ globalThis.bytebeat = new class {
 	async init() {
 		try {
 			this.settings = JSON.parse(localStorage.settings);
+			// Migrate the old isSeconds bool to the three-way unit cycle.
+			if(!this.settings.counterUnits) {
+				this.settings.counterUnits = this.settings.isSeconds ? 'sec' : 't';
+			}
 			scope.drawMode = this.settings.drawMode;
 			scope.drawScale = this.settings.drawScale;
 			scope.setFFTSize(+this.settings.fftSize || 10);
@@ -518,6 +522,8 @@ globalThis.bytebeat = new class {
 		// clicked, either from the player or from a library row).
 		radio.subscribe(ev => {
 			if(ev.type === 'current' || ev.type === 'rating') this._syncNowRating();
+			// New track → the length readout may change even while paused.
+			if(ev.type === 'current') this._updateCounterTotal();
 				if(ev.type === 'current' && this.isPlaying) this._startAdvanceTimer();
 			// Mid-session type enable: discover that type's library now,
 			// not at the next reload — otherwise the queue rebuilds over
@@ -1381,8 +1387,7 @@ globalThis.bytebeat = new class {
 			this.playbackToggle(true);
 			return;
 		}
-		const byteSample = this.settings.isSeconds ? Math.round(ui.controlTime.value * this.sampleRate) :
-			ui.controlTime.value;
+		const byteSample = this._counterTextToSamples(ui.controlTime.value);
 		this.setByteSample(byteSample);
 		this.sendData({ byteSample });
 	}
@@ -1653,11 +1658,47 @@ globalThis.bytebeat = new class {
 		scope.setStereoColors();
 	}
 	setCounterUnits() {
-		ui.controlTimeUnits.textContent = this.settings.isSeconds ? 'sec' : 't';
+		ui.controlTimeUnits.textContent = this.settings.counterUnits;
 		this.setCounterValue(this.byteSample);
 	}
+	/// Parse the counter input per the current unit: raw samples ('t'),
+	/// seconds ('sec'), or m:ss / seconds / milliseconds ('min').
+	_counterTextToSamples(text) {
+		text = String(text).trim();
+		let m = /^(\d+):([0-5]?\d)$/.exec(text);
+		if(m) return Math.round((+m[1] * 60 + +m[2]) * this.sampleRate);
+		m = /^(\d+(?:\.\d+)?)ms$/.exec(text);
+		if(m) return Math.round(+m[1] * this.sampleRate / 1000);
+		const v = Number(text) || 0;
+		return Math.round(this.settings.counterUnits === 't' ? v : v * this.sampleRate);
+	}
+	/// Track-length readout after the counter: the audible end from the
+	/// phase-1 analysis (trimmed end when trimming applies), or ∞.
+	/// Cached per track + trim settings; recomputed only when they change.
+	_updateCounterTotal() {
+		const el = ui.controlCounterTotal;
+		if(!el) return;
+		const track = radio.currentTrack;
+		const sr = (track && track.sampleRate) || 8000;
+		// radioSettings may not be loaded yet (early _syncRadioToolbar
+		// during init) — absent fields mean spec defaults in the math.
+		const rs = this.radioSettings || {};
+		const key = `${ track ? track.hash || track.code : '' }|${ rs.trimSilence }|${ rs.skipSilenceSec }`;
+		if(key !== this._counterTotalKey) {
+			this._counterTotalKey = key;
+			const info = getAnalysis(track);
+			const end = effectiveEndSamples(info, rs, sr)
+				|| (info && info.kind === 'loop' ? info.periodSamples : null);
+			this._counterTotalText = end == null ? '∞' : formatDuration(end, sr);
+		}
+		el.textContent = `/ ${ this._counterTotalText }`;
+	}
 	setCounterValue(value) {
-		ui.controlTime.value = this.settings.isSeconds ? (value / this.sampleRate).toFixed(2) : value;
+		const unit = this.settings.counterUnits;
+		if(unit === 'sec') ui.controlTime.value = (value / this.sampleRate).toFixed(2);
+		else if(unit === 'min') ui.controlTime.value = formatDuration(value, this.sampleRate) || '0:00';
+		else ui.controlTime.value = value;
+		this._updateCounterTotal();
 		// Lag detection
 		this.updateCounter++;
 		if(this.updateCounter === 400) {
@@ -1733,8 +1774,14 @@ globalThis.bytebeat = new class {
 				sampleRatio: this.sampleRate / this.audioCtx.sampleRate
 			};
 			if(this.mode === 'Funcbeat') {
-				data.byteSample = Math.round(ui.controlTime.value * sampleRate /
-					(this.settings.isSeconds ? 1 : oldSampleRate));
+				// Displayed value → seconds (parsing m:ss in 'min' mode),
+				// then to samples at the new rate; 't' values were in
+				// old-rate samples and need the rate ratio.
+				const text = String(ui.controlTime.value).trim();
+				const m = /^(\d+):([0-5]?\d)$/.exec(text);
+				const secVal = m ? +m[1] * 60 + +m[2] : Number(text) || 0;
+				const rateFactor = this.settings.counterUnits === 't' ? oldSampleRate : 1;
+				data.byteSample = Math.round(secVal * sampleRate / rateFactor);
 				this.setCounterValue(data.byteSample);
 				this.setByteSample(data.byteSample);
 			}
@@ -1855,7 +1902,8 @@ globalThis.bytebeat = new class {
 		this.audioGain.gain.value = volumeValue * volumeValue;
 	}
 	toggleCounterUnits() {
-		this.settings.isSeconds = !this.settings.isSeconds;
+		const order = ['t', 'sec', 'min'];
+		this.settings.counterUnits = order[(order.indexOf(this.settings.counterUnits) + 1) % order.length];
 		this.saveSettings();
 		this.setCounterUnits();
 	}

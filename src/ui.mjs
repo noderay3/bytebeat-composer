@@ -66,6 +66,7 @@ export class UI {
 		this.controlThemeStyle = document.getElementById('control-theme-style');
 		this.controlTime = document.getElementById('control-counter');
 		this.controlTimeUnits = document.getElementById('control-counter-units');
+		this.controlCounterTotal = document.getElementById('control-counter-total');
 		this.controlVolume = document.getElementById('control-volume');
 		this.downloader = document.getElementById('downloader');
 		this.mainElem = document.getElementById('content');
