@@ -446,6 +446,31 @@ test('lock-favorites composes with type filter', async r => {
 	deepEq([...new Set(r.shuffledQueue.map(t => t.hash))], ['D']);
 });
 
+// --- analysis data ---------------------------------------------------
+
+const { ANALYSIS_DATA, getAnalysis } = await import(resolve(__dirname, '../src/analysis-data.mjs'));
+
+test('analysis data covers the full corpus', () => {
+	ok(Object.keys(ANALYSIS_DATA).length > 1800, `only ${ Object.keys(ANALYSIS_DATA).length } entries`);
+});
+test('every entry has a valid kind', () => {
+	for(const v of Object.values(ANALYSIS_DATA)) {
+		ok(['loop', 'cutoff', 'pi'].includes(v.k), `bad kind ${ v.k }`);
+	}
+});
+test('loop entries carry periodSamples, cutoff entries carry endSample', () => {
+	for(const v of Object.values(ANALYSIS_DATA)) {
+		if(v.k === 'loop') ok(v.p > 0, 'loop without period');
+		if(v.k === 'cutoff') ok(v.e > 0, 'cutoff without endSample');
+	}
+});
+test('getAnalysis normalizes and returns null for unknown tracks', () => {
+	const known = getAnalysis({ hash: Object.keys(ANALYSIS_DATA)[0] });
+	ok(known && ['loop', 'cutoff', 'pi'].includes(known.kind), 'no normalized kind');
+	eq(getAnalysis({ hash: 'nope' }), null, 'unknown hash should be null');
+	eq(getAnalysis(null), null, 'null track should be null');
+});
+
 // --- report --------------------------------------------------------
 
 await runAll();
