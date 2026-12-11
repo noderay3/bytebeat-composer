@@ -18,12 +18,16 @@ export function formatDuration(samples, sr) {
 
 function silenceSuffix(info, sr) {
 	if(!info.silenceGapSamples) return '';
-	const sec = Math.round(info.silenceGapSamples / sr);
-	return ` · ${ sec }s silence tail`;
+	const sec = info.silenceGapSamples / sr;
+	// Whole seconds read cleaner; keep one decimal under 10 so a 0.4s
+	// gap doesn't render as "0s".
+	const label = sec < 10 && sec % 1 ? sec.toFixed(1) : String(Math.round(sec));
+	return ` · ${ label }s silence tail`;
 }
 
 /// Library/player badge for a track's analysis: { text, title, evolving }.
 /// evolving = no known length (∞) — pi or no analysis entry at all.
+/// Loop badges carry the ⟳ glyph; cutoffs show the audible length bare.
 export function badgeFor(info, sr) {
 	if(!info || info.kind === 'pi') {
 		return { text: '∞', title: 'no repeat within analysis window', evolving: true };
@@ -33,8 +37,8 @@ export function badgeFor(info, sr) {
 		const title = `ends (silence after) · ${ text }${ silenceSuffix(info, sr) }`;
 		return { text, title, evolving: false };
 	}
-	const text = formatDuration(info.periodSamples, sr);
-	return { text, title: `verified loop · ${ text }${ silenceSuffix(info, sr) }`, evolving: false };
+	const text = `⟳ ${ formatDuration(info.periodSamples, sr) }`;
+	return { text, title: `verified loop · ${ text.slice(2) }${ silenceSuffix(info, sr) }`, evolving: false };
 }
 
 /// Samples where audible playback should stop, or null to play on:

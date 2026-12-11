@@ -193,23 +193,23 @@
 						<span class="coderadio-num-unit">sec</span>
 					</div>
 					<p class="coderadio-num-desc">Advance this far into the silence for a natural release instead of an abrupt cut.</p>
-					<div class="coderadio-setting">
-						<label class="coderadio-switch">
-							<input type="checkbox" id="setting-skip-infinite">
-							<span class="coderadio-switch-slider"></span>
-						</label>
-						<div class="coderadio-setting-text">
-							<p class="coderadio-setting-title">Skip infinite tracks</p>
-							<p class="coderadio-setting-desc">Shuffle only plays tracks with a known loop or ending (~14% of the library). Favorites-lock is unaffected.</p>
-							<p id="coderadio-skip-hint" class="coderadio-type-hint is-hidden">Can't skip infinite tracks — the pool would be empty.</p>
-						</div>
-					</div>
 					<div class="coderadio-num-row">
 						<label for="setting-infinite-limit-sec">Time limit on infinite tracks</label>
 						<input type="number" id="setting-infinite-limit-sec" min="30" max="86400" step="60" value="3600">
 						<span class="coderadio-num-unit">sec</span>
 					</div>
 					<p class="coderadio-num-desc">Cutoff for tracks with no detectable loop (most bytebeats). Default 1&amp;nbsp;hour.</p>
+				</div>
+				<div class="coderadio-setting">
+					<label class="coderadio-switch">
+						<input type="checkbox" id="setting-skip-infinite">
+						<span class="coderadio-switch-slider"></span>
+					</label>
+					<div class="coderadio-setting-text">
+						<p class="coderadio-setting-title">Skip infinite tracks</p>
+						<p class="coderadio-setting-desc">Shuffle only plays tracks with a known loop or ending (~14% of the library). Favorites-lock is unaffected. Applies even when auto-advance is off.</p>
+						<p id="coderadio-skip-hint" class="coderadio-type-hint is-hidden">Can't skip infinite tracks — the pool would be empty.</p>
+					</div>
 				</div>
 				<div class="coderadio-setting">
 					<div class="coderadio-setting-text">

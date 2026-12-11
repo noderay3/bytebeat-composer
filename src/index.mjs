@@ -435,27 +435,39 @@ globalThis.bytebeat = new class {
 			if (midi.enabled) midi.start();
 		}).call(this);
 		// Radio Mode settings — persisted to localStorage. Auto-advance
-		// defaults ON (spec default); an explicit stored '0' keeps it off.
+		// defaults ON (spec default); an explicit stored '0' keeps it off,
+		// and a legacy explicit Continuous Play choice is honored once.
 		(function loadRadioSettings() {
 			let autoAdvance = true;
 			try {
 				const raw = localStorage.getItem('coderadio.autoAdvance');
 				if(raw != null) autoAdvance = raw === '1';
+				else {
+					const legacy = localStorage.getItem('coderadio.continuousPlay');
+					if(legacy != null) autoAdvance = legacy === '1';
+				}
 			} catch(_) {}
-			const num = (key, dflt, min, parse = parseInt) => {
+			const num = (key, dflt, min, max, parse = parseInt) => {
 				try {
 					const v = parse(localStorage.getItem(key));
-					return Number.isFinite(v) ? Math.max(min, v) : dflt;
-				} catch(_) { return dflt; }
+					if(!Number.isFinite(v)) return dflt;
+					return Math.min(max, Math.max(min, v));
+				} catch(_) {
+					return dflt;
+				}
 			};
+			let trimSilence = true;
+			try {
+				trimSilence = localStorage.getItem('coderadio.trimSilence') !== '0';
+			} catch(_) {}
 			this.radioSettings = {
 				autoAdvance,
-				loopsBeforeAdvance: num('coderadio.loopsBeforeAdvance', 3, 1),
+				loopsBeforeAdvance: num('coderadio.loopsBeforeAdvance', 3, 1, 100),
 				// Absent → spec default (on); stored '0' turns it off.
-				trimSilence: localStorage.getItem('coderadio.trimSilence') !== '0',
-				skipSilenceSec: num('coderadio.skipSilenceSec', 1, 0, parseFloat),
-				maxLoopSec: num('coderadio.maxLoopSec', 120, 10),
-				infiniteLimitSec: num('coderadio.infiniteLimitSec', 3600, 30)
+				trimSilence,
+				skipSilenceSec: num('coderadio.skipSilenceSec', 1, 0, 30, parseFloat),
+				maxLoopSec: num('coderadio.maxLoopSec', 120, 10, 3600),
+				infiniteLimitSec: num('coderadio.infiniteLimitSec', 3600, 30, 86400)
 			};
 			this._advanceTimer = null;
 		}).call(this);
@@ -987,6 +999,8 @@ globalThis.bytebeat = new class {
 					el.value = this.radioSettings[field];
 					try { localStorage.setItem(`coderadio.${ field }`, String(this.radioSettings[field])); } catch(_) {}
 					if(this.radioSettings.autoAdvance && this.isPlaying) this._startAdvanceTimer();
+					// Trim-related fields change the audible end → refresh.
+					this._updateCounterTotal();
 				});
 			};
 			bindNum('setting-loops-before-advance', 'loopsBeforeAdvance', 3);
@@ -1000,6 +1014,7 @@ globalThis.bytebeat = new class {
 					this.radioSettings.trimSilence = trim.checked;
 					try { localStorage.setItem('coderadio.trimSilence', trim.checked ? '1' : '0'); } catch(_) {}
 					if(this.radioSettings.autoAdvance && this.isPlaying) this._startAdvanceTimer();
+					this._updateCounterTotal();
 				});
 			}
 			// Skip infinite tracks — state lives on the radio (pool
@@ -1661,16 +1676,21 @@ globalThis.bytebeat = new class {
 		ui.controlTimeUnits.textContent = this.settings.counterUnits;
 		this.setCounterValue(this.byteSample);
 	}
-	/// Parse the counter input per the current unit: raw samples ('t'),
-	/// seconds ('sec'), or m:ss / seconds / milliseconds ('min').
-	_counterTextToSamples(text) {
+	/// Parse counter text to seconds per the current unit ('t' values are
+	/// raw samples → seconds via `sr`). Accepts m:ss, plain numbers, and
+	/// the s/ms-suffixed forms formatDuration can display.
+	_counterTextToSeconds(text, sr = this.sampleRate) {
 		text = String(text).trim();
 		let m = /^(\d+):([0-5]?\d)$/.exec(text);
-		if(m) return Math.round((+m[1] * 60 + +m[2]) * this.sampleRate);
-		m = /^(\d+(?:\.\d+)?)ms$/.exec(text);
-		if(m) return Math.round(+m[1] * this.sampleRate / 1000);
-		const v = Number(text) || 0;
-		return Math.round(this.settings.counterUnits === 't' ? v : v * this.sampleRate);
+		if(m) return +m[1] * 60 + +m[2];
+		m = /^(\d+(?:\.\d+)?)(ms|s)?$/.exec(text);
+		if(!m) return 0;
+		if(m[2] === 'ms') return +m[1] / 1000;
+		if(m[2] === 's') return +m[1];
+		return this.settings.counterUnits === 't' ? +m[1] / sr : +m[1];
+	}
+	_counterTextToSamples(text) {
+		return Math.round(this._counterTextToSeconds(text) * this.sampleRate);
 	}
 	/// Track-length readout after the counter: the audible end from the
 	/// phase-1 analysis (trimmed end when trimming applies), or ∞.
@@ -1774,14 +1794,11 @@ globalThis.bytebeat = new class {
 				sampleRatio: this.sampleRate / this.audioCtx.sampleRate
 			};
 			if(this.mode === 'Funcbeat') {
-				// Displayed value → seconds (parsing m:ss in 'min' mode),
+				// Displayed value → seconds (m:ss / s / ms forms all parse),
 				// then to samples at the new rate; 't' values were in
-				// old-rate samples and need the rate ratio.
-				const text = String(ui.controlTime.value).trim();
-				const m = /^(\d+):([0-5]?\d)$/.exec(text);
-				const secVal = m ? +m[1] * 60 + +m[2] : Number(text) || 0;
-				const rateFactor = this.settings.counterUnits === 't' ? oldSampleRate : 1;
-				data.byteSample = Math.round(secVal * sampleRate / rateFactor);
+				// old-rate samples and need the old rate to convert.
+				const secVal = this._counterTextToSeconds(ui.controlTime.value, oldSampleRate);
+				data.byteSample = Math.round(secVal * sampleRate);
 				this.setCounterValue(data.byteSample);
 				this.setByteSample(data.byteSample);
 			}

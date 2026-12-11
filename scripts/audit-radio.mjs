@@ -492,10 +492,13 @@ test('formatDuration: ms, sub-10s and long forms', () => {
 	eq(formatDuration(8000 * 165, 8000), '2:45');
 });
 test('badgeFor: loop, cutoff, pi, unknown, silence tail', () => {
-	eq(badgeFor({ kind: 'loop', periodSamples: 8000 * 12, silenceGapSamples: 0 }, 8000).text, '0:12');
+	eq(badgeFor({ kind: 'loop', periodSamples: 8000 * 12, silenceGapSamples: 0 }, 8000).text, '⟳ 0:12');
 	eq(badgeFor({ kind: 'cutoff', endSample: 8000 * 201 }, 8000).text, '3:21');
 	eq(badgeFor(null, 8000).text, '∞');
-	ok(badgeFor({ kind: 'loop', periodSamples: 8000, silenceGapSamples: 8000 * 18 }, 8000).title.includes('18s silence'));
+	ok(badgeFor({ kind: 'loop', periodSamples: 8000, silenceGapSamples: 8000 * 18 }, 8000)
+		.title.includes('18s silence'));
+	eq(badgeFor({ kind: 'loop', periodSamples: 8000, silenceGapSamples: 8000 * 0.4 }, 8000)
+		.title.includes('0.4s silence'), true);
 });
 test('unknown track treated as infinite', () => {
 	eq(computePlayMs(null, SETTINGS, 8000), SETTINGS.infiniteLimitSec * 1000);

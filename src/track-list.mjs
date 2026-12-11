@@ -234,7 +234,7 @@ export class TrackList {
 		const badgeInfo = badgeFor(info, track.sampleRate || 8000);
 		const badge = document.createElement('span');
 		badge.className = 'coderadio-duration' + (badgeInfo.evolving ? ' coderadio-duration-evolving' : '');
-		badge.textContent = badgeInfo.evolving ? '∞' : `⟳ ${badgeInfo.text}`;
+		badge.textContent = badgeInfo.evolving ? '∞' : badgeInfo.text;
 		badge.title = badgeInfo.title;
 		entry.appendChild(badge);
 	}
