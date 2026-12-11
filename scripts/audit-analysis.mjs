@@ -79,7 +79,7 @@ check('DEFAULT_CONFIG is the untouched default object', () => {
 // --- Eval ----------------------------------------------------------
 
 const EVAL_PATH = resolve(__dirname, '../src/analysis/eval.mjs');
-const { compileFormula, cleanupGlobals } = await import(EVAL_PATH);
+const { compileFormula, cleanupGlobals, snapshotGlobals } = await import(EVAL_PATH);
 
 check('Bytebeat: identity wraps at 256', () => {
 	const f = compileFormula('t', 'Bytebeat', 8000);
@@ -118,10 +118,18 @@ check('compile error throws to caller', () => {
 });
 
 check('cleanupGlobals removes keys added to globalThis', () => {
-	const pre = new Set(Object.getOwnPropertyNames(globalThis));
+	const pre = snapshotGlobals();
 	globalThis.__leak = 1;
 	cleanupGlobals(pre);
 	ok(!('__leak' in globalThis), 'leaked key survived');
+});
+
+check('cleanupGlobals restores globals a formula overwrote', () => {
+	const pre = snapshotGlobals();
+	const real = globalThis.Buffer;
+	globalThis.Buffer = 'clobbered by track code';
+	cleanupGlobals(pre);
+	ok(globalThis.Buffer === real, 'overwritten global not restored');
 });
 
 // --- Corpus --------------------------------------------------------
@@ -213,6 +221,27 @@ check('loop detector: LCG aperiodic → null', () => {
 	feed(ld, lcgBytes(100000));
 	eq(ld.verdict(), null, 'false LOOP on aperiodic input');
 });
+
+check('loop detector survives a track clobbering globalThis.Buffer', () => {
+	// Regression: a formula assigning `Buffer = ...` (bare, non-strict)
+	// overwrote the worker global and killed Buffer.allocUnsafe in the
+	// detector (track: HydrideX - Two2Fall Remix).
+	const real = globalThis.Buffer;
+	globalThis.Buffer = DelayBuffersStub();
+	try {
+		const ld = createLoopDetector(resolveConfig({}, 8000));
+		feed(ld, Uint8Array.from({ length: 40000 }, (_, i) => i % 100));
+		const v = ld.verdict();
+		ok(v && v.kind === 'LOOP', 'detector died on clobbered Buffer global');
+		eq(v.periodSamples, 100, 'periodSamples');
+	} finally {
+		globalThis.Buffer = real;
+	}
+});
+
+function DelayBuffersStub() {
+	return {};
+}
 
 check('loop detector: alternating 0,1 (period 2 < min) → null', () => {
 	const ld = createLoopDetector(resolveConfig({}, 8000));

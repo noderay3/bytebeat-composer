@@ -3,11 +3,33 @@
 // both the batch CLI and (later) browser tooling share one implementation.
 // Call convention matches the composer's audio-processor.mjs worklet.
 
-/// Delete globalThis keys added since `preGlobals` was captured — a
-/// formula that assigns globals must not leak into the next track.
-export function cleanupGlobals(preGlobals) {
+/// Snapshot globalThis own properties (name → value) before running a
+/// formula. Values are captured so cleanupGlobals can restore keys the
+/// formula overwrote, not just delete keys it added.
+export function snapshotGlobals() {
+	const snap = new Map();
 	for(const k of Object.getOwnPropertyNames(globalThis)) {
-		if(!preGlobals.has(k)) {
+		try {
+			snap.set(k, globalThis[k]);
+		} catch(_) { /* getter threw — skip */ }
+	}
+	return snap;
+}
+
+/// Undo a formula's global mutations against a snapshotGlobals() capture:
+/// restore overwritten keys (e.g. a track assigning `Buffer = ...`),
+/// delete keys it added. Best-effort — non-configurable keys that can't
+/// be restored are left as-is.
+export function cleanupGlobals(snap) {
+	for(const [k, v] of snap) {
+		if(globalThis[k] !== v) {
+			try {
+				globalThis[k] = v;
+			} catch(_) { /* read-only — leave it */ }
+		}
+	}
+	for(const k of Object.getOwnPropertyNames(globalThis)) {
+		if(!snap.has(k)) {
 			try {
 				delete globalThis[k];
 			} catch(_) {}

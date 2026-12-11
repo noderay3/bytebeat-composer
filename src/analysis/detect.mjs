@@ -12,6 +12,12 @@
 // Byte-exact verification before any LOOP verdict — a false LOOP is the
 // worst failure mode (the radio would cut a track mid-phrase).
 
+// Bind Buffer at module level: track formulas run in this scope and a
+// bare `Buffer = ...` assignment in non-strict code overwrites the
+// worker global (track: HydrideX - Two2Fall Remix). The import binding
+// is immune to globalThis clobbering.
+import { Buffer } from 'node:buffer';
+
 const EARLY_CHECKPOINTS = 8;   // search every window for the first 8
 const MAX_MATCHES = 4096;      // safety cap — dead-pair caching makes
 // re-searches free, so this rarely binds
