@@ -56,6 +56,20 @@ export function effectiveEndSamples(info, settings, sr) {
 	return null;
 }
 
+/// Phase math for silence-trimmed loop playback. Given the current
+/// sample t, the loop period P and the trimmed cycle C (period − gap
+/// + skip), returns the delay in samples until the next cycle jump
+/// and the absolute sample to jump to — the current pass's audible
+/// start. Jumps land on the P-grid, so the phase stays consistent
+/// across jumps, pauses and resumes.
+export function trimJump(t, periodSamples, cycleSamples) {
+	const q = ((t % periodSamples) + periodSamples) % periodSamples;
+	return {
+		delaySamples: q >= cycleSamples ? 0 : cycleSamples - q,
+		jumpTo: t - q
+	};
+}
+
 /// Auto-advance duration in ms for a track's analysis:
 /// - loop: loopsBeforeAdvance × effective period; a single loop at or
 ///   over maxLoopSec plays exactly once.

@@ -473,7 +473,7 @@ test('getAnalysis normalizes and returns null for unknown tracks', () => {
 
 // --- advance / trim math ---------------------------------------------
 
-const { formatDuration, badgeFor, effectiveEndSamples, computePlayMs }
+const { formatDuration, badgeFor, effectiveEndSamples, computePlayMs, trimJump }
 	= await import(resolve(__dirname, '../src/radio-advance.mjs'));
 
 // Spec defaults: loops 3, trim on, skip 1 s, cap 120 s, infinite limit 1 h.
@@ -519,6 +519,23 @@ test('cutoff plays to end + skip', () => {
 test('trim clamped to positive end', () => {
 	const info = { kind: 'loop', periodSamples: 8000, silenceGapSamples: 8000 };
 	ok(effectiveEndSamples(info, { skipSilenceSec: 1 }, 8000) > 0);
+});
+test('trimJump: phase math for per-cycle silence skips', () => {
+	// P = 10s, C = 9s (1s tail skipped + 1s skip-into-silence... here C=9)
+	const P = 8000 * 10, C = 8000 * 9;
+	eq(trimJump(0, P, C).delaySamples, C);
+	eq(trimJump(0, P, C).jumpTo, 0);
+	eq(trimJump(C - 1, P, C).delaySamples, 1);
+	// inside the skipped zone → jump now, back to the pass start
+	eq(trimJump(C + 5, P, C).delaySamples, 0);
+	eq(trimJump(C + 5, P, C).jumpTo, 0);
+	// second pass: jump lands on the P-grid
+	eq(trimJump(P + 5, P, C).delaySamples, C - 5);
+	eq(trimJump(P + 5, P, C).jumpTo, P);
+	eq(trimJump(P + C + 3, P, C).jumpTo, P);
+	// negative t (shouldn't happen, but stay sane)
+	eq(trimJump(-1, P, C).delaySamples, 0);
+	eq(trimJump(-1, P, C).jumpTo, -P);
 });
 
 // --- skip-infinite pool filter ----------------------------------------

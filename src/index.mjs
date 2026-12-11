@@ -11,7 +11,7 @@ import { Visualizer } from './visualizer.mjs';
 import { getCodeFromUrl, getUrlFromCode } from './url.mjs';
 import { Highlighter } from './highlighter.mjs';
 import { getAnalysis } from './analysis-data.mjs';
-import { computePlayMs, formatDuration, effectiveEndSamples } from './radio-advance.mjs';
+import { computePlayMs, formatDuration, effectiveEndSamples, trimJump } from './radio-advance.mjs';
 import { CodeCanvas } from './code-canvas.mjs';
 import { MidiInput } from './midi.mjs';
 import Piano from 'clayton-piano';
@@ -1094,22 +1094,74 @@ globalThis.bytebeat = new class {
 		}
 		el.innerHTML = inputs.map(i => `🎹 ${i.name || i.id}`).join(' · ');
 	}
-		/// Radio Mode — compute play duration from the phase-1 analysis
-		/// (src/radio-advance.mjs), then set a timer that auto-advances
-		/// to the next track.
-		_computePlayDuration(track) {
-			const sr = (track && track.sampleRate) || 8000;
-			return computePlayMs(getAnalysis(track), this.radioSettings, sr);
+	/// Radio Mode — compute play duration from the phase-1 analysis
+	/// (src/radio-advance.mjs), then set a timer that auto-advances
+	/// to the next track.
+	_computePlayDuration(track) {
+		const sr = (track && track.sampleRate) || 8000;
+		return computePlayMs(getAnalysis(track), this.radioSettings, sr);
+	}
+	/// Radio Mode — schedule the next playback event. Loop tracks with
+	/// a silence tail (trim on) get per-cycle byteSample jumps so the
+	/// tail stays silent; everything else uses a single advance timer.
+	_startAdvanceTimer() {
+		this._clearAdvanceTimer();
+		if(!this.radioSettings.autoAdvance) return;
+		const track = radio.currentTrack;
+		const sr = (track && track.sampleRate) || 8000;
+		const info = getAnalysis(track);
+		const cycle = effectiveEndSamples(info, this.radioSettings, sr);
+		if(info && info.kind === 'loop' && cycle != null) {
+			// New track (or a manual change) → restart the cycle count;
+			// a loop at/over the cap plays once, then advances.
+			const key = track.hash || track.code;
+			if(key !== this._advanceTrackKey) {
+				this._advanceTrackKey = key;
+				const loopSec = info.periodSamples / sr;
+				this._trimCyclesLeft = loopSec >= this.radioSettings.maxLoopSec
+					? 1 : this.radioSettings.loopsBeforeAdvance;
+			}
+			this._scheduleTrimJump(track, sr, info, cycle);
+			return;
 		}
-		_startAdvanceTimer() {
-			this._clearAdvanceTimer();
-			if (!this.radioSettings.autoAdvance) return;
-			const ms = this._computePlayDuration(radio.currentTrack);
-			this._advanceTimer = setTimeout(() => {
-				this._advanceTimer = null;
+		this._advanceTrackKey = null;
+		this._trimCyclesLeft = null;
+		const ms = this._computePlayDuration(track);
+		this._advanceTimer = setTimeout(() => {
+			this._advanceTimer = null;
+			this.radioAdvance(1);
+		}, ms);
+	}
+	/// Schedule the next silence-trim jump (or the final advance when
+	/// the cycle count runs out). Phase-aware: the jump lands on the
+	/// loop's pass start, so pause/resume/seek re-derive cleanly from
+	/// the live byteSample.
+	_scheduleTrimJump(track, sr, info, cycle) {
+		const P = info.periodSamples;
+		const delayMs = () => {
+			const { delaySamples } = trimJump(this.byteSample || 0, P, cycle);
+			return delaySamples / sr * 1000;
+		};
+		this._advanceTimer = setTimeout(() => {
+			this._advanceTimer = null;
+			const t = this.byteSample || 0;
+			const { delaySamples, jumpTo } = trimJump(t, P, cycle);
+			// Seeked backward since scheduling — re-derive instead of
+			// truncating the loop the user jumped into.
+			if(delaySamples > 0) {
+				this._scheduleTrimJump(track, sr, info, cycle);
+				return;
+			}
+			this._trimCyclesLeft--;
+			if(this._trimCyclesLeft <= 0) {
 				this.radioAdvance(1);
-			}, ms);
-		}
+				return;
+			}
+			this.setByteSample(jumpTo);
+			this.sendData({ byteSample: jumpTo });
+			this._scheduleTrimJump(track, sr, info, cycle);
+		}, delayMs());
+	}
 		_clearAdvanceTimer() {
 			if (this._advanceTimer != null) {
 				clearTimeout(this._advanceTimer);
