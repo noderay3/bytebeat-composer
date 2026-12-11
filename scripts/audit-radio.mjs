@@ -485,8 +485,10 @@ const SETTINGS = {
 	infiniteLimitSec: 3600
 };
 
-test('formatDuration: sub-10s and long forms', () => {
-	eq(formatDuration(4000, 8000), '0.5s');
+test('formatDuration: ms, sub-10s and long forms', () => {
+	eq(formatDuration(4000, 8000), '500ms');
+	eq(formatDuration(8000 * 2, 8000), '2s');
+	eq(formatDuration(8000 * 4.5, 8000), '4.5s');
 	eq(formatDuration(8000 * 165, 8000), '2:45');
 });
 test('badgeFor: loop, cutoff, pi, unknown, silence tail', () => {

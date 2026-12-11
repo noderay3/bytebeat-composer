@@ -1,4 +1,5 @@
-import { LOOP_SAMPLES } from './loop-samples.mjs';
+import { getAnalysis } from './analysis-data.mjs';
+import { badgeFor } from './radio-advance.mjs';
 
 // Two-part UI:
 //
@@ -227,27 +228,15 @@ export class TrackList {
 			`<button class="coderadio-fav ${ r.favorite ? 'is-active' : '' }" data-chip="fav" data-key="${ escAttr(hash) }" title="Favorite — pin to top + lockable playlist">⭐</button>`;
 		entry.appendChild(chips);
 
-		// Duration badge — loop length from precomputed detection,
-		// or ∞ for tracks with no detectable loop.
-		const loopSamples = LOOP_SAMPLES[hash];
-		if (loopSamples != null) {
-			const sr = track.sampleRate || 8000;
-			const sec = loopSamples / sr;
-			const label = sec >= 60 ? `${(sec / 60).toFixed(1)}m` :
-				sec >= 1 ? `${sec.toFixed(1)}s` :
-				`${(sec * 1000).toFixed(0)}ms`;
-			const badge = document.createElement('span');
-			badge.className = 'coderadio-duration';
-			badge.textContent = `⟳ ${label}`;
-			badge.title = `Loop period: ${loopSamples} samples at ${sr} Hz = ${sec.toFixed(3)}s`;
-			entry.appendChild(badge);
-		} else {
-			const badge = document.createElement('span');
-			badge.className = 'coderadio-duration coderadio-duration-evolving';
-			badge.textContent = '∞';
-			badge.title = 'No detectable loop — track evolves continuously';
-			entry.appendChild(badge);
-		}
+		// Duration badge — from the phase-1 analysis data: verified loop
+		// length, audible length for tracks that end in silence, or ∞.
+		const info = getAnalysis(track);
+		const badgeInfo = badgeFor(info, track.sampleRate || 8000);
+		const badge = document.createElement('span');
+		badge.className = 'coderadio-duration' + (badgeInfo.evolving ? ' coderadio-duration-evolving' : '');
+		badge.textContent = badgeInfo.evolving ? '∞' : `⟳ ${badgeInfo.text}`;
+		badge.title = badgeInfo.title;
+		entry.appendChild(badge);
 	}
 
 	_refreshChipStateNear(key) {

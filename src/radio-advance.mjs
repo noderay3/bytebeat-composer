@@ -3,11 +3,13 @@
 // (src/index.mjs) turns computePlayMs into a timer; track-list renders
 // badgeFor. All sample math is in track samples at the track's rate.
 
-/// Human duration for badges and the counter total: sub-10 s shows one
-/// decimal (`0.5s`), longer shows `m:ss` (`2:45`).
+/// Human duration for badges and the counter total: sub-1 s shows
+/// milliseconds (`250ms`), sub-10 s one decimal (`0.5s`), longer shows
+/// `m:ss` (`2:45`).
 export function formatDuration(samples, sr) {
 	if(!Number.isFinite(samples) || !sr || samples <= 0) return null;
 	const sec = samples / sr;
+	if(sec < 1) return `${ Math.round(sec * 1000) }ms`;
 	const s1 = Math.round(sec * 10) / 10;
 	if(s1 < 10) return `${ s1 }s`;
 	const total = Math.round(sec);
