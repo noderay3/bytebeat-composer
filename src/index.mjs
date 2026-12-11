@@ -10,7 +10,8 @@ import { VibingCat } from './vibing-cat.mjs';
 import { Visualizer } from './visualizer.mjs';
 import { getCodeFromUrl, getUrlFromCode } from './url.mjs';
 import { Highlighter } from './highlighter.mjs';
-import { LOOP_SAMPLES } from './loop-samples.mjs';
+import { getAnalysis } from './analysis-data.mjs';
+import { computePlayMs } from './radio-advance.mjs';
 import { CodeCanvas } from './code-canvas.mjs';
 import { MidiInput } from './midi.mjs';
 import Piano from 'clayton-piano';
@@ -429,16 +430,29 @@ globalThis.bytebeat = new class {
 			} catch {}
 			if (midi.enabled) midi.start();
 		}).call(this);
-		// Auto-advance (Continuous Play) settings — persisted to localStorage.
-		(function loadAdvanceSettings() {
-			try { this.continuousPlay = localStorage.getItem('coderadio.continuousPlay') === '1'; }
-			catch { this.continuousPlay = false; }
-			try { this.minPlaySec = parseInt(localStorage.getItem('coderadio.minPlaySec'), 10) || 30; }
-			catch { this.minPlaySec = 30; }
-			try { this.maxLoopSec = parseInt(localStorage.getItem('coderadio.maxLoopSec'), 10) || 120; }
-			catch { this.maxLoopSec = 120; }
-			try { this.evolvingMaxSec = parseInt(localStorage.getItem('coderadio.evolvingMaxSec'), 10) || 3600; }
-			catch { this.evolvingMaxSec = 3600; }
+		// Radio Mode settings — persisted to localStorage. Auto-advance
+		// defaults ON (spec default); an explicit stored '0' keeps it off.
+		(function loadRadioSettings() {
+			let autoAdvance = true;
+			try {
+				const raw = localStorage.getItem('coderadio.autoAdvance');
+				if(raw != null) autoAdvance = raw === '1';
+			} catch(_) {}
+			const num = (key, dflt, min, parse = parseInt) => {
+				try {
+					const v = parse(localStorage.getItem(key));
+					return Number.isFinite(v) ? Math.max(min, v) : dflt;
+				} catch(_) { return dflt; }
+			};
+			this.radioSettings = {
+				autoAdvance,
+				loopsBeforeAdvance: num('coderadio.loopsBeforeAdvance', 3, 1),
+				// Absent → spec default (on); stored '0' turns it off.
+				trimSilence: localStorage.getItem('coderadio.trimSilence') !== '0',
+				skipSilenceSec: num('coderadio.skipSilenceSec', 1, 0, parseFloat),
+				maxLoopSec: num('coderadio.maxLoopSec', 120, 10),
+				infiniteLimitSec: num('coderadio.infiniteLimitSec', 3600, 30)
+			};
 			this._advanceTimer = null;
 		}).call(this);
 		// Auto-load the Classic library on first page open so radio
@@ -787,17 +801,18 @@ globalThis.bytebeat = new class {
 					try { localStorage.setItem('coderadio.compact', compact.checked ? '1' : '0'); } catch(_) {}
 				});
 			}
-			// Continuous Play settings
-			const cp = document.getElementById('setting-continuous-play');
-			if(cp) {
-				cp.addEventListener('change', () => {
-					this.continuousPlay = cp.checked;
-					try { localStorage.setItem('coderadio.continuousPlay', cp.checked ? '1' : '0'); } catch(_) {}
-					const advOpts = document.getElementById('coderadio-advance-opts');
-					if(advOpts) advOpts.classList.toggle('is-hidden', !cp.checked);
+			// Radio Mode — auto-advance master toggle; the options
+			// container below it only shows while it's on.
+			const aa = document.getElementById('setting-auto-advance');
+			if(aa) {
+				aa.addEventListener('change', () => {
+					this.radioSettings.autoAdvance = aa.checked;
+					try { localStorage.setItem('coderadio.autoAdvance', aa.checked ? '1' : '0'); } catch(_) {}
+					const opts = document.getElementById('coderadio-radio-opts');
+					if(opts) opts.classList.toggle('is-hidden', !aa.checked);
 					// Restart timer when toggling on while playing
-					if (cp.checked && this.isPlaying) this._startAdvanceTimer();
-					else if (!cp.checked) this._clearAdvanceTimer();
+					if(aa.checked && this.isPlaying) this._startAdvanceTimer();
+					else if(!aa.checked) this._clearAdvanceTimer();
 				});
 			}
 			// Live code highlighting — master switch gates every mode;
@@ -953,28 +968,47 @@ globalThis.bytebeat = new class {
 				});
 			}
 			}
-			const minEl = document.getElementById('setting-min-play-sec');
-			if(minEl) {
-				minEl.addEventListener('change', () => {
-					this.minPlaySec = Math.max(5, parseInt(minEl.value, 10) || 30);
-					try { localStorage.setItem('coderadio.minPlaySec', String(this.minPlaySec)); } catch(_) {}
-					if (this.continuousPlay && this.isPlaying) this._startAdvanceTimer();
+			// Radio Mode numeric fields — clamp to the input's bounds,
+			// persist, and restart the advance timer live.
+			const bindNum = (id, field, dflt) => {
+				const el = document.getElementById(id);
+				if(!el) return;
+				el.addEventListener('change', () => {
+					const min = parseFloat(el.min), max = parseFloat(el.max);
+					let v = parseFloat(el.value);
+					if(!Number.isFinite(v)) v = dflt;
+					this.radioSettings[field] = Math.min(max, Math.max(min, v));
+					el.value = this.radioSettings[field];
+					try { localStorage.setItem(`coderadio.${ field }`, String(this.radioSettings[field])); } catch(_) {}
+					if(this.radioSettings.autoAdvance && this.isPlaying) this._startAdvanceTimer();
+				});
+			};
+			bindNum('setting-loops-before-advance', 'loopsBeforeAdvance', 3);
+			bindNum('setting-max-loop-sec', 'maxLoopSec', 120);
+			bindNum('setting-skip-silence-sec', 'skipSilenceSec', 1);
+			bindNum('setting-infinite-limit-sec', 'infiniteLimitSec', 3600);
+			// Trim silence toggle
+			const trim = document.getElementById('setting-trim-silence');
+			if(trim) {
+				trim.addEventListener('change', () => {
+					this.radioSettings.trimSilence = trim.checked;
+					try { localStorage.setItem('coderadio.trimSilence', trim.checked ? '1' : '0'); } catch(_) {}
+					if(this.radioSettings.autoAdvance && this.isPlaying) this._startAdvanceTimer();
 				});
 			}
-			const maxEl = document.getElementById('setting-max-loop-sec');
-			if(maxEl) {
-				maxEl.addEventListener('change', () => {
-					this.maxLoopSec = Math.max(10, parseInt(maxEl.value, 10) || 120);
-					try { localStorage.setItem('coderadio.maxLoopSec', String(this.maxLoopSec)); } catch(_) {}
-					if (this.continuousPlay && this.isPlaying) this._startAdvanceTimer();
-				});
-			}
-			const evoEl = document.getElementById('setting-evolving-max-sec');
-			if(evoEl) {
-				evoEl.addEventListener('change', () => {
-					this.evolvingMaxSec = Math.max(30, parseInt(evoEl.value, 10) || 3600);
-					try { localStorage.setItem('coderadio.evolvingMaxSec', String(this.evolvingMaxSec)); } catch(_) {}
-					if (this.continuousPlay && this.isPlaying) this._startAdvanceTimer();
+			// Skip infinite tracks — state lives on the radio (pool
+			// filter); revert the checkbox when the radio rejects it.
+			const skip = document.getElementById('setting-skip-infinite');
+			if(skip) {
+				skip.addEventListener('change', () => {
+					if(radio.setSkipInfinite(skip.checked)) return;
+					skip.checked = !skip.checked;
+					const hint = document.getElementById('coderadio-skip-hint');
+					if(hint) {
+						hint.classList.remove('is-hidden');
+						clearTimeout(this._skipHintTimer);
+						this._skipHintTimer = setTimeout(() => hint.classList.add('is-hidden'), 4000);
+					}
 				});
 			}
 		}
@@ -995,17 +1029,23 @@ globalThis.bytebeat = new class {
 			const hlGlow = document.getElementById('setting-hl-opglow');
 			if(hlGlow) hlGlow.checked = highlighter.operatorGlow;
 			this._setHlSubEnabled(highlighter.master);
-			// Continuous Play
-			const cp = document.getElementById('setting-continuous-play');
-			if(cp) cp.checked = this.continuousPlay;
-			const advOpts = document.getElementById('coderadio-advance-opts');
-			if(advOpts) advOpts.classList.toggle('is-hidden', !this.continuousPlay);
-			const minEl = document.getElementById('setting-min-play-sec');
-			if(minEl) minEl.value = this.minPlaySec;
+			// Radio Mode
+			const aa = document.getElementById('setting-auto-advance');
+			if(aa) aa.checked = this.radioSettings.autoAdvance;
+			const opts = document.getElementById('coderadio-radio-opts');
+			if(opts) opts.classList.toggle('is-hidden', !this.radioSettings.autoAdvance);
+			const loopsEl = document.getElementById('setting-loops-before-advance');
+			if(loopsEl) loopsEl.value = this.radioSettings.loopsBeforeAdvance;
 			const maxEl = document.getElementById('setting-max-loop-sec');
-			if(maxEl) maxEl.value = this.maxLoopSec;
-			const evoEl = document.getElementById('setting-evolving-max-sec');
-			if(evoEl) evoEl.value = this.evolvingMaxSec;
+			if(maxEl) maxEl.value = this.radioSettings.maxLoopSec;
+			const trim = document.getElementById('setting-trim-silence');
+			if(trim) trim.checked = this.radioSettings.trimSilence;
+			const skipSecEl = document.getElementById('setting-skip-silence-sec');
+			if(skipSecEl) skipSecEl.value = this.radioSettings.skipSilenceSec;
+			const skip = document.getElementById('setting-skip-infinite');
+			if(skip) skip.checked = radio.skipInfinite;
+			const infEl = document.getElementById('setting-infinite-limit-sec');
+			if(infEl) infEl.value = this.radioSettings.infiniteLimitSec;
 		// MIDI
 		const midiEl = document.getElementById('setting-midi-enabled');
 		if(midiEl) midiEl.checked = midi.enabled;
@@ -1033,29 +1073,16 @@ globalThis.bytebeat = new class {
 		}
 		el.innerHTML = inputs.map(i => `🎹 ${i.name || i.id}`).join(' · ');
 	}
-		/// Continuous Play — compute play duration from loopSamples + settings,
-		/// then set a timer that auto-advances to the next track.
+		/// Radio Mode — compute play duration from the phase-1 analysis
+		/// (src/radio-advance.mjs), then set a timer that auto-advances
+		/// to the next track.
 		_computePlayDuration(track) {
-			if (!track) return this.evolvingMaxSec * 1000;
-			const sr = track.sampleRate || 8000;
-			const key = track.hash || track.code;
-			const loopSamples = LOOP_SAMPLES[key];
-			if (loopSamples != null && loopSamples > 0) {
-				const loopSec = loopSamples / sr;
-				if (loopSec >= this.maxLoopSec) {
-					// Single loop exceeds max — play once, advance after full loop
-					return loopSec * 1000;
-				}
-				// Loop until minimum play time is met
-				const loops = Math.ceil(this.minPlaySec / loopSec);
-				return loops * loopSec * 1000;
-			}
-			// No loop detected — evolving track, cap at limit
-			return this.evolvingMaxSec * 1000;
+			const sr = (track && track.sampleRate) || 8000;
+			return computePlayMs(getAnalysis(track), this.radioSettings, sr);
 		}
 		_startAdvanceTimer() {
 			this._clearAdvanceTimer();
-			if (!this.continuousPlay) return;
+			if (!this.radioSettings.autoAdvance) return;
 			const ms = this._computePlayDuration(radio.currentTrack);
 			this._advanceTimer = setTimeout(() => {
 				this._advanceTimer = null;
