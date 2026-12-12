@@ -96,9 +96,15 @@ async function main() {
 	let idx = 0;
 	let done = 0;
 	const totalWall = { ms: 0 };
+	const startedAt = Date.now();
 	const progress = () => {
-		if(done % 100 === 0 && done > 0) {
-			console.error(`progress: ${ done }/${ selected.length }`);
+		// Every 10 tracks: count, elapsed, ETA — the PI re-run takes
+		// hours, so coarse logging is hard to follow.
+		if(done % 10 === 0 && done > 0) {
+			const elapsed = (Date.now() - startedAt) / 1000;
+			const eta = elapsed / done * (selected.length - done);
+			console.error(`progress: ${ done }/${ selected.length }  ` +
+				`${ (elapsed / 60).toFixed(1) }m elapsed, ~${ (eta / 60).toFixed(1) }m left`);
 		}
 	};
 	await Promise.all(Array.from({ length: args.workers }, async () => {
