@@ -3,13 +3,21 @@
 // Usage: node scripts/analyze-tracks.mjs [--tracks all|<bucket>]
 //   [--track <hash>] [--out <path>] [--diff <path>] [--max-samples N]
 //   [--workers N] [--timeout-ms N] [--limit N]
+//   [--verdicts KIND,KIND] [--merge <path>]
+//
+// --verdicts re-runs only tracks whose verdict in --merge (or --diff)
+// matches one of the comma-separated kinds. --merge merges the new
+// results into the given file (new verdicts win) instead of writing
+// the selected tracks alone.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadAllTracks } from '../src/analysis/corpus.mjs';
 import { resolveConfig, DEFAULT_CONFIG } from '../src/analysis/config.mjs';
 import { runInWorker } from '../src/analysis/worker.mjs';
 
-const ENGINE_VERSION = 1;
+// v2: NaN (-1) counts as silence for endings and gaps (t%0 idioms
+// now CUTOFF); v1 treated NaN as never-constant.
+const ENGINE_VERSION = 2;
 
 function parseArgs(argv) {
 	const args = {
@@ -22,7 +30,9 @@ function parseArgs(argv) {
 		timeoutMs: DEFAULT_CONFIG.timeoutMs,
 		constantRunSec: DEFAULT_CONFIG.constantRunLimitSec,
 		skip: 0,
-		limit: Infinity
+		limit: Infinity,
+		verdicts: null,
+		merge: null
 	};
 	for(let i = 0; i < argv.length; i++) {
 		const k = argv[i];
@@ -30,6 +40,8 @@ function parseArgs(argv) {
 		else if(k === '--track') args.track = argv[++i];
 		else if(k === '--out') args.out = argv[++i];
 		else if(k === '--diff') args.diff = argv[++i];
+		else if(k === '--verdicts') args.verdicts = argv[++i].split(',');
+		else if(k === '--merge') args.merge = argv[++i];
 		else if(k === '--max-samples') args.maxSamples = Number(argv[++i]);
 		else if(k === '--workers') args.workers = Number(argv[++i]);
 		else if(k === '--timeout-ms') args.timeoutMs = Number(argv[++i]);
@@ -65,9 +77,17 @@ function diffVerdicts(oldResults, newResults) {
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
 	const all = loadAllTracks();
+	// Verdict filter source: the merge file, falling back to the diff
+	// file (both hold a previous full run).
+	const baseResults = (args.merge || args.diff)
+		? JSON.parse(readFileSync(args.merge || args.diff, 'utf8')) : null;
 	const selected = all.filter(t =>
 		(args.track ? t.hash === args.track : true) &&
-		(args.tracks === 'all' || t.bucket === args.tracks)
+		(args.tracks === 'all' || t.bucket === args.tracks) &&
+		(!args.verdicts || (() => {
+			const prev = baseResults && baseResults.tracks[t.hash];
+			return prev && args.verdicts.includes(prev.verdict.kind);
+		})())
 	).slice(args.skip, args.skip + args.limit);
 	console.error(`analyzing ${ selected.length } of ${ all.length } tracks ` +
 		`(bucket ${ args.tracks }, ${ args.workers } workers)`);
@@ -111,18 +131,20 @@ async function main() {
 				workers: args.workers
 			}
 		},
-		tracks: results
+		tracks: args.merge
+			? { ...baseResults.tracks, ...results }
+			: results
 	};
 	writeFileSync(args.out, JSON.stringify(out));
 
 	// --- report ---------------------------------------------------
 	const dist = {};
 	let errors = 0;
-	for(const r of Object.values(results)) {
+	for(const r of Object.values(out.tracks)) {
 		dist[r.verdict.kind] = (dist[r.verdict.kind] || 0) + 1;
 		if(r.verdict.kind === 'ERROR') errors++;
 	}
-	console.log(`total tracks: ${ selected.length }`);
+	console.log(`total tracks: ${ Object.keys(out.tracks).length }`);
 	console.log(`verdicts: ${ JSON.stringify(dist) }`);
 	console.log(`errors: ${ errors }`);
 	console.log(`total wall-clock: ${ (totalWall.ms / 1000).toFixed(1) }s`);

@@ -269,13 +269,24 @@ check('constant-run: 2000 varied + 2400001 identical → CUTOFF 2000', () => {
 	eq(v.endSample, 2000, 'endSample');
 });
 
-check('constant-run: -1 markers never count as constant', () => {
+check('constant-run: NaN (-1) tail after audible content → CUTOFF at runStart', () => {
+	// NaN renders as silence (old render() semantics) — a deliberate
+	// `t % 0`-style ending must count, like CAT-GIRL's.
 	const cd = createConstantRunDetector(resolveConfig({}, 8000));
-	const bytes = new Int16Array(20100);
-	bytes.set(lcgBytes(100, 5));
-	bytes.fill(-1, 100);
+	const bytes = new Int16Array(2402001);
+	bytes.set(lcgBytes(2000, 3));
+	bytes.fill(-1, 2000);
 	feed(cd, bytes);
-	eq(cd.verdict(), null, 'error run produced CUTOFF');
+	const v = cd.verdict();
+	ok(v && v.kind === 'CUTOFF', 'no CUTOFF verdict for NaN tail');
+	eq(v.endSample, 2000, 'endSample');
+});
+
+check('constant-run: NaN from sample 0 → no CUTOFF (dead track, not a song)', () => {
+	const cd = createConstantRunDetector(resolveConfig({}, 8000));
+	const bytes = new Int16Array(2402001).fill(-1);
+	feed(cd, bytes);
+	eq(cd.verdict(), null, 'NaN-from-start produced CUTOFF');
 });
 
 check('constant-run: LCG aperiodic → null', () => {
@@ -625,6 +636,29 @@ check('analyze: 16s dead silence → CUTOFF at silence start', async () => {
 	const r = await analyzeTrack(track, resolveConfig({}, 8000));
 	ok(r.verdict.kind === 'CUTOFF', `verdict ${ r.verdict.kind }`);
 	eq(r.verdict.endSample, 8000, 'endSample');
+});
+
+check('analyze: NaN ending (t%0 idiom) → CUTOFF at NaN start', async () => {
+	// CAT-GIRL pattern: audible content, then a NaN tail. NaN renders
+	// as silence, so the track audibly ends — must be CUTOFF.
+	const track = mkTrack('t < 16000 ? t & 255 : t % 0');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	ok(r.verdict.kind === 'CUTOFF', `verdict ${ r.verdict.kind }`);
+	eq(r.verdict.endSample, 16000, 'endSample');
+});
+
+check('analyze: NaN from sample 0 → not CUTOFF (dead track)', async () => {
+	const track = mkTrack('t % 0');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	ok(r.verdict.kind !== 'CUTOFF', `verdict ${ r.verdict.kind }`);
+});
+
+check('analyze: NaN gap mid-track then resume → silenceGap flagged', async () => {
+	// resume at 1 so the first resumed sample isn't itself silence
+	const track = mkTrack('t < 8000 ? t & 255 : t < 32000 ? t % 0 : t % 32000 + 1');
+	const r = await analyzeTrack(track, resolveConfig({}, 8000));
+	ok(r.silenceGap && r.silenceGap.start === 8000, `silenceGap ${ JSON.stringify(r.silenceGap) }`);
+	eq(r.silenceGap.samples, 24000, 'gap samples');
 });
 
 // --- report --------------------------------------------------------

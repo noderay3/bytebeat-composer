@@ -180,18 +180,24 @@ function createConstantRunDetector(config) {
 	let run = 0;
 	let runStart = 0;
 	let result = null;
+	// NaN (-1) renders as silence, so it counts toward a constant run —
+	// but only after audible content: a track that is NaN from sample 0
+	// is dead, not a song that ended.
+	let sawAudio = false;
 	return {
 		feed(byte, index) {
 			if(result) return;
-			if(byte === prev && byte >= 0) {
+			if(byte > 0) sawAudio = true;
+			const silent = byte < 0 || byte === 0;
+			const prevSilent = index > 0 && (prev < 0 || prev === 0);
+			if(index > 0 && (byte === prev || (silent && prevSilent))) {
 				run++;
 			} else {
 				run = 1;
 				runStart = index;
 			}
 			prev = byte;
-			// -1 (error/NaN) never counts as a constant run.
-			if(byte >= 0 && run >= constantRunLimit) {
+			if((byte >= 0 || sawAudio) && run >= constantRunLimit) {
 				result = { kind: 'CUTOFF', endSample: runStart };
 			}
 		},

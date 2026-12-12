@@ -76,8 +76,13 @@ export async function analyzeTrack(track, config) {
 		buf[t] = v;
 		sampleCount = t + 1;
 		if(v >= 0) seen[v] = 1;
-		if(v < 0) {
-			run = 0;
+		// 0 and NaN (-1) render identically as silence — both count as
+		// one continuous silence run.
+		const silent = v < 0 || v === 0;
+		const prevSilent = prev !== null && (prev < 0 || prev === 0);
+		if(silent && prevSilent) {
+			run++;
+			if(run > longestRun) longestRun = run;
 		} else if(v === prev) {
 			run++;
 			if(run > longestRun) longestRun = run;
