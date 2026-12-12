@@ -20,12 +20,20 @@ function sanitizeSampleRate(sr) {
 
 /// Fill a partial config over DEFAULT_CONFIG, deriving constantRunLimit
 /// (samples) from constantRunLimitSec and the sanitized sample rate.
+///
+/// The limit is clamped to half the probe window: above 8 kHz,
+/// constantRunLimitSec × sr exceeds maxSamples, and no constant run —
+/// dead silence or a NaN ending — could ever fire CUTOFF. Half the
+/// window keeps 8 kHz at the full 300 s floor while making endings
+/// detectable at every rate (54 s of dead air at 44.1 kHz).
 export function resolveConfig(partial = {}, sampleRate) {
 	const sr = sanitizeSampleRate(sampleRate);
+	const { maxSamples } = { ...DEFAULT_CONFIG, ...partial };
+	const runLimitSec = partial.constantRunLimitSec ?? DEFAULT_CONFIG.constantRunLimitSec;
 	return {
 		...DEFAULT_CONFIG,
 		...partial,
 		sampleRate: sr,
-		constantRunLimit: (partial.constantRunLimitSec ?? DEFAULT_CONFIG.constantRunLimitSec) * sr
+		constantRunLimit: Math.min(runLimitSec * sr, maxSamples / 2)
 	};
 }

@@ -65,6 +65,17 @@ check('sampleRate sanitized: 0, negative, NaN → 8000', () => {
 	eq(resolveConfig({}, Infinity).sampleRate, 8000, 'Infinity');
 });
 
+check('constantRunLimit clamped to half the window at high sample rates', () => {
+	// 300 s × sr exceeds maxSamples above 8 kHz — uncapped, CUTOFF could
+	// never fire (no dead-silence or NaN ending detectable). Clamp to
+	// half the probe window; 8 kHz and below are unchanged.
+	eq(resolveConfig({}, 8000).constantRunLimit, 2400000, '8kHz unchanged');
+	eq(resolveConfig({}, 4000).constantRunLimit, 1200000, '4kHz unchanged');
+	eq(resolveConfig({}, 44100).constantRunLimit, 2400000, '44.1kHz clamped');
+	eq(resolveConfig({}, 48000).constantRunLimit, 2400000, '48kHz clamped');
+	eq(resolveConfig({}, 128000).constantRunLimit, 2400000, '128kHz clamped');
+});
+
 check('explicit partial values win over defaults', () => {
 	eq(resolveConfig({ windowSize: 512 }, 8000).windowSize, 512, 'windowSize');
 	eq(resolveConfig({ maxSamples: 100 }, 8000).maxSamples, 100, 'maxSamples');

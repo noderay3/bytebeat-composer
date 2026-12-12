@@ -32,7 +32,8 @@ function parseArgs(argv) {
 		skip: 0,
 		limit: Infinity,
 		verdicts: null,
-		merge: null
+		merge: null,
+		minRate: 0
 	};
 	for(let i = 0; i < argv.length; i++) {
 		const k = argv[i];
@@ -42,6 +43,7 @@ function parseArgs(argv) {
 		else if(k === '--diff') args.diff = argv[++i];
 		else if(k === '--verdicts') args.verdicts = argv[++i].split(',');
 		else if(k === '--merge') args.merge = argv[++i];
+		else if(k === '--min-rate') args.minRate = Number(argv[++i]);
 		else if(k === '--max-samples') args.maxSamples = Number(argv[++i]);
 		else if(k === '--workers') args.workers = Number(argv[++i]);
 		else if(k === '--timeout-ms') args.timeoutMs = Number(argv[++i]);
@@ -84,6 +86,7 @@ async function main() {
 	const selected = all.filter(t =>
 		(args.track ? t.hash === args.track : true) &&
 		(args.tracks === 'all' || t.bucket === args.tracks) &&
+		((t.sampleRate || 8000) >= args.minRate) &&
 		(!args.verdicts || (() => {
 			const prev = baseResults && baseResults.tracks[t.hash];
 			return prev && args.verdicts.includes(prev.verdict.kind);
