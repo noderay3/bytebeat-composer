@@ -79,7 +79,7 @@ async function main() {
 	const all = loadAllTracks();
 	// Verdict filter source: the merge file, falling back to the diff
 	// file (both hold a previous full run).
-	const baseResults = (args.merge || args.diff)
+	const baseResults = args.merge || args.diff
 		? JSON.parse(readFileSync(args.merge || args.diff, 'utf8')) : null;
 	const selected = all.filter(t =>
 		(args.track ? t.hash === args.track : true) &&
