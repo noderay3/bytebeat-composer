@@ -17,6 +17,7 @@ import { compileFormula } from './analysis/eval.mjs';
 import { computeOnsetEnvelope, computeBeatGridFromSamples } from './dance/beat-grid.mjs';
 import { createTimeline, scoreOnsets } from './cat-lab-timeline.mjs';
 import { LAB_EXAMPLES } from './cat-lab-examples.mjs';
+import { LAB_TRACKS } from './lab-tracks.mjs';
 
 const $ = id => document.getElementById(id);
 const RENDER_SECONDS = 30;
@@ -39,6 +40,9 @@ class CatLab {
 
 		this.grid = null;    // computeBeatGridFromSamples result
 		this.exampleIdx = -1;    // selected LAB_EXAMPLES index, -1 = none
+		// Selected corpus track { name, sampleRate, grid } — its stored
+		// grid overrides the live-computed one at play time.
+		this.corpusTrack = null;
 
 		this.sprite = new Image();
 		this.spriteReady = false;
@@ -69,6 +73,14 @@ class CatLab {
 			exSel.appendChild(opt);
 		});
 		exSel.addEventListener('change', () => this._onExamplePick());
+		const trackSel = $('lab-track');
+		LAB_TRACKS.forEach((t, i) => {
+			const opt = document.createElement('option');
+			opt.value = String(i);
+			opt.textContent = `${ t[1] } (${ t[2] } @ ${ t[3] })`;
+			trackSel.appendChild(opt);
+		});
+		trackSel.addEventListener('change', () => this._onTrackPick());
 		$('lab-play').addEventListener('click', () => this.play());
 		$('lab-stop').addEventListener('click', () => this.stop());
 		this.sprite.src = SPRITE_URL;
@@ -84,12 +96,48 @@ class CatLab {
 		if(Number.isNaN(this.exampleIdx)) {
 			this.exampleIdx = -1; return;
 		}
+		this.corpusTrack = null;
 		const ex = LAB_EXAMPLES[this.exampleIdx];
 		$('lab-code').value = ex.code;
 		$('lab-mode').value = ex.mode;
 		$('lab-rate').value = String(ex.sampleRate);
 		this.timeline.setExpected(this._expandExpected(ex.expected, ex.sampleRate));
 		this._updateScore();
+	}
+
+	/// Corpus track pick: fetch its code (data/songs/original/<hash>.js,
+	/// minified fallback) and load it with the track's stored grid.
+	async _onTrackPick() {
+		const idx = parseInt($('lab-track').value, 10);
+		if(Number.isNaN(idx) || idx < 0) return;
+		const [hash, name, mode, rate, period, phase, conf] = LAB_TRACKS[idx];
+		let code = null;
+		for(const dir of ['original', 'minified']) {
+			try {
+				const res = await fetch(`./data/songs/${ dir }/${ hash }.js`);
+				if(res.ok) {
+					code = await res.text();
+					break;
+				}
+			} catch(_) { /* try next */ }
+		}
+		if(code == null) {
+			this.setStatus(`code not found for ${ name }`);
+			return;
+		}
+		this.exampleIdx = -1;
+		$('lab-example').value = '-1';
+		this.corpusTrack = {
+			name,
+			sampleRate: rate,
+			grid: { periodSamples: period, phaseSamples: phase, confidence: conf }
+		};
+		$('lab-code').value = code;
+		$('lab-mode').value = mode;
+		$('lab-rate').value = String(rate);
+		this.timeline.setExpected([]);
+		this._updateScore();
+		this.setStatus(`loaded ${ name } — press play`);
 	}
 
 	/// Expand { beats: { every, phase, level }, subBeats } into marker list.
@@ -126,7 +174,19 @@ class CatLab {
 			this.timeline.setSampleRate(sampleRate);
 
 			// Render once for the envelope + grid (also validates the code).
-			const grid = this._analyze(code, mode, sampleRate);
+			let grid = this._analyze(code, mode, sampleRate);
+			// Corpus tracks play against their STORED grid — the detector
+			// data under test — scaled to the play rate if it differs.
+			if(this.corpusTrack) {
+				const k = sampleRate / this.corpusTrack.sampleRate;
+				const g = this.corpusTrack.grid;
+				grid = {
+					periodSamples: g.periodSamples * k,
+					phaseSamples: g.phaseSamples * k,
+					confidence: g.confidence,
+					bpm: 60 * sampleRate / (g.periodSamples * k)
+				};
+			}
 			this.grid = grid;
 
 			// Expected: example metadata when it has any, else the grid.
@@ -155,7 +215,8 @@ class CatLab {
 			const conf = grid
 				? ` · grid ${ grid.bpm.toFixed(1) } BPM (conf ${ grid.confidence.toFixed(2) })`
 				: ' · no grid';
-			this.setStatus(`playing · ${ mode } @ ${ sampleRate } Hz${ conf }`);
+			const trackName = this.corpusTrack ? ` · ${ this.corpusTrack.name }` : '';
+			this.setStatus(`playing · ${ mode } @ ${ sampleRate } Hz${ conf }${ trackName }`);
 		} catch(e) {
 			// Init failed — drop partial state so the next click retries
 			// from scratch and surfaces the real error.

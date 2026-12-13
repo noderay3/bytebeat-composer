@@ -4,7 +4,9 @@ import pluginJs from '@eslint/js';
 export default [
 	// analysis-data.mjs is machine-generated (scripts/make-analysis-data.mjs)
 	// — house style rules don't apply to its data literal, like vendor/.
-	{ ignores: ['data/**', 'vendor/**', 'build/**', '.superpowers/**', 'src/analysis-data.mjs'] },
+	// analysis-data.mjs and lab-tracks.mjs are machine-generated
+	// (scripts/make-analysis-data.mjs)
+	{ ignores: ['data/**', 'vendor/**', 'build/**', '.superpowers/**', 'src/analysis-data.mjs', 'src/lab-tracks.mjs'] },
 	{ languageOptions: { globals: globals.browser } },
 	pluginJs.configs.recommended,
 	{
