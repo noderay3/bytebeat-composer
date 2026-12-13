@@ -20,6 +20,7 @@ import { HybridDetector } from './dance/hybrid-detector.mjs';
 import { DanceEngineV1 } from './dance/engine-v1.mjs';
 import { DanceEngineV2 } from './dance/engine-v2.mjs';
 import { DanceEngineV3 } from './dance/engine-v3.mjs';
+import { SPRITE_URL, drawSpriteFrame } from './dance/sprite.mjs';
 
 const STORAGE_ENABLED = 'coderadio.cat.enabled';
 // Bumped to .v2 to reset any cycled-away combo back to Hybrid · Expressive v3
@@ -27,13 +28,6 @@ const STORAGE_ENABLED = 'coderadio.cat.enabled';
 const STORAGE_COMBO   = 'coderadio.cat.combo.v2';
 const LONG_PRESS_MS   = 550;
 const TOAST_DURATION  = 1900;
-
-// Sprite atlas constants — match CatMeta.swift / vibing_cat.json exactly.
-const FRAME_COUNT = 264;
-const FRAME_W     = 400;
-const FRAME_H     = 360;
-const COLS        = 12;
-const SPRITE_URL  = './vendor/cat-sprite.webp';
 
 // Detector + engine combinations, in cycle order. Long-press advances
 // the index; click toggles on/off without affecting combo position.
@@ -215,44 +209,7 @@ export class VibingCat {
 
 	_drawFrame(frameIdx, scale) {
 		if(!this.ctx) return;
-		const idx = ((frameIdx % FRAME_COUNT) + FRAME_COUNT) % FRAME_COUNT;
-		const col = idx % COLS;
-		const row = (idx / COLS) | 0;
-
-		// Resize backing store on layout change.
-		const rect = this.canvas.getBoundingClientRect();
-		const dpr = window.devicePixelRatio || 1;
-		const cw = Math.max(1, Math.round(rect.width * dpr));
-		const ch = Math.max(1, Math.round(rect.height * dpr));
-		if(this.canvas.width !== cw || this.canvas.height !== ch) {
-			this.canvas.width = cw;
-			this.canvas.height = ch;
-		}
-
-		this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-
-		// Fit the cat into the canvas preserving aspect ratio. Bottom-left
-		// anchor matches iOS VibingCatOverlay.updateLayout — cat hugs the
-		// left edge of the editor so it never looks cropped or floating
-		// in the middle of a wide canvas. Scale lets V3's spring-overshoot
-		// pump the size on strong beats.
-		const catAR = FRAME_W / FRAME_H;
-		const canvAR = this.canvas.width / this.canvas.height;
-		let dw, dh;
-		if(canvAR > catAR) {
-			dh = this.canvas.height * scale;
-			dw = dh * catAR;
-		} else {
-			dw = this.canvas.width * scale;
-			dh = dw / catAR;
-		}
-		const dx = 0;
-		const dy = this.canvas.height - dh;
-		this.ctx.drawImage(
-			this._sprite,
-			col * FRAME_W, row * FRAME_H, FRAME_W, FRAME_H,
-			dx, dy, dw, dh
-		);
+		drawSpriteFrame(this.ctx, this._sprite, frameIdx, scale, this.canvas);
 	}
 
 	// --- long-press detection -----------------------------------------

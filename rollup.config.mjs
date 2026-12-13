@@ -35,4 +35,13 @@ export default [{
 		sourcemap: true
 	},
 	plugins: [terser()]
+}, {
+	// Cat-lab dev page — vibing-cat test bench (cat-lab.html).
+	input: './src/cat-lab.mjs',
+	output: {
+		file: './build/cat-lab.js',
+		format: 'es',
+		sourcemap: true
+	},
+	plugins: [terser()]
 }];
