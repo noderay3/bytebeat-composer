@@ -2,12 +2,13 @@
 // vs detected beats. Canvas-based; the scoring math is exported pure so
 // audits can import it.
 
-const ROWS = ['expected', 'manual', 'spectral', 'hybrid', 'bytebeat', 'anim'];
+const ROWS = ['expected', 'manual', 'spectral', 'hybrid', 'pulse', 'bytebeat', 'anim'];
 const ROW_COLORS = {
 	expected: '#4f8',
 	manual: '#ff0',
 	spectral: '#f66',
 	hybrid: '#66f',
+	pulse: '#fa0',
 	bytebeat: '#f7f',
 	anim: '#0ff'
 };
@@ -56,7 +57,7 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 	let envMax = 1;
 	let binSize = sampleRate / envRate;
 	let expected = [];    // [{ sample, level }]
-	const markers = { manual: [], spectral: [], hybrid: [], bytebeat: [] };
+	const markers = { manual: [], spectral: [], hybrid: [], pulse: [], bytebeat: [] };
 	const anim = [];    // [{ sample, frame: bobPosition }] — engine trace
 
 	function sampleToX(sample, windowStart, windowSamples, width) {
@@ -78,6 +79,14 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 			ctx.fill();
 		} else if(row === 'hybrid') {
 			ctx.fillRect(x - 3, yTop + rowH - h, 6, h);
+		} else if(row === 'pulse') {
+			// diamond
+			ctx.beginPath();
+			ctx.moveTo(x, yTop + rowH - h);
+			ctx.lineTo(x + 4, yTop + rowH - h / 2);
+			ctx.lineTo(x, yTop + rowH);
+			ctx.lineTo(x - 4, yTop + rowH - h / 2);
+			ctx.fill();
 		} else {
 			// expected — downward tick from the row top
 			ctx.beginPath();
@@ -129,6 +138,7 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 		clearDynamic() {
 			this.clearRow('spectral');
 			this.clearRow('hybrid');
+			this.clearRow('pulse');
 			this.clearRow('bytebeat');
 		},
 		/// Manual markers as plain sample positions (scoring input).
@@ -228,7 +238,7 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 			const tol = sampleRate * 0.05;
 			const nearAny = (sample, list) =>
 				list.some(m => Math.abs(m.sample - sample) <= tol);
-			const detectedRows = ['spectral', 'hybrid', 'bytebeat'];
+			const detectedRows = ['spectral', 'hybrid', 'pulse', 'bytebeat'];
 			const allDetected = detectedRows.flatMap(r => markers[r]);
 			ROWS.forEach((row, i) => {
 				const yTop = envH + i * rowH;

@@ -8,6 +8,7 @@
 
 import { BeatDetector } from './dance/beat-detector.mjs';
 import { HybridDetector } from './dance/hybrid-detector.mjs';
+import { PulseDetector } from './dance/pulse-detector.mjs';
 import { BytebeatDetector } from './dance/bytebeat-detector.mjs';
 import { DanceEngineV1 } from './dance/engine-v1.mjs';
 import { DanceEngineV2 } from './dance/engine-v2.mjs';
@@ -33,6 +34,7 @@ class CatLab {
 
 		this.hybridDet = null;    // drives markers; fallback for bytebeat
 		this.spectralDet = null;
+		this.pulseDet = null;
 		this.byteDet = null;
 		this.engV1 = null;
 		this.engV2 = null;
@@ -85,6 +87,7 @@ class CatLab {
 		$('lab-stop').addEventListener('click', () => this.stop());
 		this.sprite.src = SPRITE_URL;
 		this._loop();
+		return this;
 	}
 
 	setStatus(text) {
@@ -273,7 +276,7 @@ class CatLab {
 		const manual = this.timeline.manualSamples();
 		const expected = manual.length ? manual : this.timeline.expectedSamples();
 		const rows = [];
-		for(const row of ['spectral', 'hybrid', 'bytebeat']) {
+		for(const row of ['spectral', 'hybrid', 'pulse', 'bytebeat']) {
 			const detected = this.timeline.rowSamples(row);
 			const s = expected.length ? scoreOnsets(expected, detected, tol) : null;
 			const fmt = v => v == null ? '—' : `${ (v * 100).toFixed(0) }%`;
@@ -304,6 +307,7 @@ class CatLab {
 		const sr = ctx.sampleRate;
 		this.hybridDet = new HybridDetector(sr);
 		this.spectralDet = new BeatDetector(sr);
+		this.pulseDet = new PulseDetector(sr);
 		// The lab updates the hybrid detector itself every frame, so the
 		// bytebeat detector's fallback is a read-only proxy — delegation
 		// must not double-update hybrid.
@@ -360,6 +364,7 @@ class CatLab {
 	_selectedDetector() {
 		const det = $('lab-det').value;
 		return det === 'spectral' ? this.spectralDet
+			: det === 'pulse' ? this.pulseDet
 			: det === 'bytebeat' ? this.byteDet : this.hybridDet;
 	}
 	_selectedEngine() {
@@ -386,12 +391,16 @@ class CatLab {
 			// firings can be compared; the selected one drives the cat.
 			this.hybridDet.update(this.analyser, dt, now);
 			this.spectralDet.update(this.analyser, dt, now);
+			this.pulseDet.update(this.analyser, dt, now);
 			this.byteDet.update(this.analyser, dt, now);
 			if(this.hybridDet.isBeat) {
 				this.timeline.addMarker('hybrid', this.byteSample, 1);
 			}
 			if(this.spectralDet.isBeat) {
 				this.timeline.addMarker('spectral', this.byteSample, 1);
+			}
+			if(this.pulseDet.isBeat) {
+				this.timeline.addMarker('pulse', this.byteSample, 1);
 			}
 			// Only record bytebeat firings when its grid is actually
 			// active — when delegating it mirrors hybrid (duplicate rows).
@@ -422,4 +431,5 @@ class CatLab {
 	}
 }
 
-new CatLab().init();
+// Expose for stubbed-browser verification and console debugging.
+window.catLab = await new CatLab().init();

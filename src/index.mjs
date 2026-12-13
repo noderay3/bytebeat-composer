@@ -1033,6 +1033,38 @@ globalThis.bytebeat = new class {
 					}
 				});
 			}
+			// Pulse detector knobs — persist via the cat, live-apply.
+			const bindPulseRange = (id, key) => {
+				const el = document.getElementById(id);
+				const val = document.getElementById(`${ id }-val`);
+				if(!el) return;
+				el.addEventListener('input', () => {
+					if(val) val.textContent = (+el.value).toFixed(2);
+					vibingCat.configurePulse({ [key]: +el.value });
+				});
+			};
+			bindPulseRange('setting-pulse-sensitivity', 'sensitivity');
+			bindPulseRange('setting-pulse-predictive', 'predictive');
+			const sub = document.getElementById('setting-pulse-subdivision');
+			if(sub) {
+				sub.addEventListener('change', () => {
+					vibingCat.configurePulse({ subdivision: sub.value });
+				});
+			}
+			const bindPulseBpm = (id, key) => {
+				const el = document.getElementById(id);
+				if(!el) return;
+				el.addEventListener('change', () => {
+					const min = parseFloat(el.min), max = parseFloat(el.max);
+					let v = parseInt(el.value, 10);
+					if(!Number.isFinite(v)) v = key === 'minBPM' ? 40 : 220;
+					v = Math.min(max, Math.max(min, v));
+					el.value = v;
+					vibingCat.configurePulse({ [key]: v });
+				});
+			};
+			bindPulseBpm('setting-pulse-minbpm', 'minBPM');
+			bindPulseBpm('setting-pulse-maxbpm', 'maxBPM');
 		}
 		_syncSettingsModal() {
 			const otn = document.getElementById('setting-one-touch-next');
@@ -1077,6 +1109,31 @@ globalThis.bytebeat = new class {
 		if(midiMode) midiMode.value = midi.transposeMode;
 		const midiOpts = document.getElementById('coderadio-midi-opts');
 		if(midiOpts) midiOpts.classList.toggle('is-hidden', !midi.enabled);
+		// Pulse detector knobs — stored values or defaults.
+		const pulseVal = (key, dflt) => {
+			try {
+				const raw = localStorage.getItem(`coderadio.cat.pulse.${ key }`);
+				return raw == null ? dflt : raw;
+			} catch(_) { return dflt; }
+		};
+		const sens = document.getElementById('setting-pulse-sensitivity');
+		if(sens) {
+			sens.value = pulseVal('sensitivity', 1);
+			const val = document.getElementById('setting-pulse-sensitivity-val');
+			if(val) val.textContent = (+sens.value).toFixed(2);
+		}
+		const pred = document.getElementById('setting-pulse-predictive');
+		if(pred) {
+			pred.value = pulseVal('predictive', 1);
+			const val = document.getElementById('setting-pulse-predictive-val');
+			if(val) val.textContent = (+pred.value).toFixed(2);
+		}
+		const sub = document.getElementById('setting-pulse-subdivision');
+		if(sub) sub.value = pulseVal('subdivision', 'auto');
+		const minBpm = document.getElementById('setting-pulse-minbpm');
+		if(minBpm) minBpm.value = pulseVal('minBPM', 40);
+		const maxBpm = document.getElementById('setting-pulse-maxbpm');
+		if(maxBpm) maxBpm.value = pulseVal('maxBPM', 220);
 		}
 		_toggleSettingsModal(show) {
 			const modal = document.getElementById('coderadio-settings-modal');

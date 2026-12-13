@@ -11,12 +11,13 @@
 //
 // Toolbar UX:
 //   click 🐱 → toggle cat on/off
-//   long-press 🐱 (while on) → cycle through 6 detector × engine combos
+//   long-press 🐱 (while on) → cycle through 12 detector × engine combos
 //     ("Hybrid + Expressive v3" → "Hybrid + Groove v2" → ... → back)
 //   short toast top-center shows the active combo on each cycle.
 
 import { BeatDetector } from './dance/beat-detector.mjs';
 import { HybridDetector } from './dance/hybrid-detector.mjs';
+import { PulseDetector } from './dance/pulse-detector.mjs';
 import { BytebeatDetector } from './dance/bytebeat-detector.mjs';
 import { DanceEngineV1 } from './dance/engine-v1.mjs';
 import { DanceEngineV2 } from './dance/engine-v2.mjs';
@@ -26,8 +27,22 @@ import { SPRITE_URL, drawSpriteFrame } from './dance/sprite.mjs';
 const STORAGE_ENABLED = 'coderadio.cat.enabled';
 // Bumped to .v3 to land existing users on the new Bytebeat default combo.
 const STORAGE_COMBO   = 'coderadio.cat.combo.v3';
+const STORAGE_PULSE   = 'coderadio.cat.pulse.';
 const LONG_PRESS_MS   = 550;
 const TOAST_DURATION  = 1900;
+
+// Pulse detector user-tweakable parameters — persisted individually and
+// applied via configure() whenever the detector (re)creates or a setting
+// changes.
+const PULSE_PARAMS = [
+	{ key: 'sensitivity', type: 'float', def: 1.0 },
+	{ key: 'minFlux', type: 'float', def: 0.005 },
+	{ key: 'cooldown', type: 'float', def: 0.15 },
+	{ key: 'minBPM', type: 'int', def: 40 },
+	{ key: 'maxBPM', type: 'int', def: 220 },
+	{ key: 'subdivision', type: 'str', def: 'auto' },
+	{ key: 'predictive', type: 'float', def: 1.0 }
+];
 
 // Detector + engine combinations, in cycle order. Long-press advances
 // the index; click toggles on/off without affecting combo position.
@@ -43,6 +58,9 @@ const COMBOS = [
 	{ name: 'Spectral · Expressive v3', det: 'spectral', eng: 'v3' },
 	{ name: 'Spectral · Groove v2',   det: 'spectral', eng: 'v2' },
 	{ name: 'Spectral · Classic v1',  det: 'spectral', eng: 'v1' },
+	{ name: 'Pulse · Expressive v3', det: 'pulse', eng: 'v3' },
+	{ name: 'Pulse · Groove v2', det: 'pulse', eng: 'v2' },
+	{ name: 'Pulse · Classic v1', det: 'pulse', eng: 'v1' }
 ];
 
 export class VibingCat {
@@ -61,6 +79,7 @@ export class VibingCat {
 		// Detectors and engines created lazily once audio is up.
 		this._spectralDet = null;
 		this._hybridDet = null;
+		this._pulseDet = null;
 		this._byteDet = null;
 		this._engV1 = null;
 		this._engV2 = null;
@@ -191,6 +210,8 @@ export class VibingCat {
 		const sr = this.audioContext.sampleRate;
 		this._spectralDet = new BeatDetector(sr);
 		this._hybridDet = new HybridDetector(sr);
+		this._pulseDet = new PulseDetector(sr);
+		this._applyPulseSettings(this._pulseDet);
 		this._byteDet = new BytebeatDetector(sr, {
 			getSampleCount: () => this._byteSample,
 			getGrid: () => this._gridProvider ? this._gridProvider() : null,
@@ -201,9 +222,36 @@ export class VibingCat {
 		this._engV3 = new DanceEngineV3();
 	}
 
+	// Read persisted pulse params from localStorage and configure the
+	// detector. Missing keys keep detector defaults.
+	_applyPulseSettings(det) {
+		if(!det) return;
+		const opts = {};
+		for(const p of PULSE_PARAMS) {
+			let raw = null;
+			try { raw = localStorage.getItem(STORAGE_PULSE + p.key); } catch(_) {}
+			if(raw == null) continue;
+			const v = p.type === 'int' ? parseInt(raw, 10) : p.type === 'float'
+				? parseFloat(raw) : raw;
+			if(Number.isFinite(v) || p.type === 'str') opts[p.key] = v;
+		}
+		if(Object.keys(opts).length) det.configure(opts);
+	}
+
+	/// Persist + apply pulse settings (called by the settings UI).
+	configurePulse(opts) {
+		for(const p of PULSE_PARAMS) {
+			if(!(p.key in opts)) continue;
+			try { localStorage.setItem(STORAGE_PULSE + p.key, String(opts[p.key])); }
+			catch(_) {}
+		}
+		this._applyPulseSettings(this._pulseDet);
+	}
+
 	_currentDetector() {
 		const { det } = COMBOS[this.comboIdx];
 		return det === 'hybrid' ? this._hybridDet
+			: det === 'pulse' ? this._pulseDet
 			: det === 'bytebeat' ? this._byteDet : this._spectralDet;
 	}
 
