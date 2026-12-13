@@ -9,6 +9,12 @@ const ROW_COLORS = {
 	spectral: '#f66',
 	hybrid: '#66f'
 };
+// Hit/miss overlay colors — expected markers turn red when no detector
+// fired near them; detector firings turn orange when nothing expected
+// is near (extra firing). Hits stay green.
+const HIT_COLOR = '#4f4';
+const MISS_COLOR = '#f33';
+const EXTRA_COLOR = '#f90';
 const ENV_COLOR = '#888';
 const PLAYHEAD_COLOR = '#fff';
 const VISIBLE_S = 10;    // seconds visible
@@ -54,8 +60,8 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 		return (sample - windowStart) / windowSamples * width;
 	}
 
-	function drawRowMarker(row, yTop, rowH, x, level) {
-		ctx.fillStyle = ROW_COLORS[row];
+	function drawRowMarker(row, yTop, rowH, x, level, color) {
+		ctx.fillStyle = color || ROW_COLORS[row];
 		const h = Math.max(3, rowH * Math.min(1, level ?? 1));
 		if(row === 'manual') {
 			ctx.beginPath();
@@ -203,15 +209,27 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 				ctx.fillText(row, 4 * dpr, yTop + rowH - 4 * dpr);
 			});
 
-			// Markers.
+			// Markers, with hit/miss coloring: a marker is a hit when a
+			// marker from the complementary set sits within ±50 ms.
 			const inWindow = m => m.sample >= windowStart && m.sample <= windowStart + windowSamples;
+			const tol = sampleRate * 0.05;
+			const nearAny = (sample, list) =>
+				list.some(m => Math.abs(m.sample - sample) <= tol);
+			const detectedRows = ['spectral', 'hybrid'];
+			const allDetected = detectedRows.flatMap(r => markers[r]);
 			ROWS.forEach((row, i) => {
 				const yTop = envH + i * rowH;
 				const list = row === 'expected' ? expected : markers[row];
 				for(const m of list) {
 					if(!inWindow(m)) continue;
 					const x = sampleToX(m.sample, windowStart, windowSamples, width);
-					drawRowMarker(row, yTop, rowH, x, m.level);
+					let color;
+					if(row === 'expected') {
+						color = nearAny(m.sample, allDetected) ? HIT_COLOR : MISS_COLOR;
+					} else if(detectedRows.includes(row)) {
+						color = nearAny(m.sample, expected) ? HIT_COLOR : EXTRA_COLOR;
+					}
+					drawRowMarker(row, yTop, rowH, x, m.level, color);
 				}
 			});
 

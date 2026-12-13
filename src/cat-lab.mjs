@@ -121,9 +121,9 @@ class CatLab {
 			const grid = this._analyze(code, mode, sampleRate);
 			this.grid = grid;
 
-			// Expected: example metadata when one is selected, else the grid.
-			if(this.exampleIdx >= 0) {
-				const ex = LAB_EXAMPLES[this.exampleIdx];
+			// Expected: example metadata when it has any, else the grid.
+			const ex = this.exampleIdx >= 0 ? LAB_EXAMPLES[this.exampleIdx] : null;
+			if(ex && ex.expected) {
 				this.timeline.setExpected(this._expandExpected(ex.expected, ex.sampleRate));
 			} else if(grid) {
 				this.timeline.setExpected(
