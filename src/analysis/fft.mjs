@@ -32,12 +32,12 @@ export function fft(re, im) {
 	}
 	for(let len = 2; len <= n; len <<= 1) {
 		const ang = -2 * Math.PI / len;
-		const wRe = Math.cos(ang), wIm = Math.sin(ang);
+		const wRe = Math.cos(ang); const wIm = Math.sin(ang);
 		for(let base = 0; base < n; base += len) {
-			let curRe = 1, curIm = 0;
+			let curRe = 1; let curIm = 0;
 			const half = len >> 1;
 			for(let k = 0; k < half; k++) {
-				const aRe = re[base + k], aIm = im[base + k];
+				const aRe = re[base + k]; const aIm = im[base + k];
 				const bRe = re[base + k + half] * curRe - im[base + k + half] * curIm;
 				const bIm = re[base + k + half] * curIm + im[base + k + half] * curRe;
 				re[base + k] = aRe + bRe;
