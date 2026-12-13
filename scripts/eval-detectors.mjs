@@ -16,8 +16,9 @@ import { compileFormula, snapshotGlobals, cleanupGlobals } from '../src/analysis
 import { blackmanWindow, spectrumDb } from '../src/analysis/fft.mjs';
 import { HybridDetector } from '../src/dance/hybrid-detector.mjs';
 import { BeatDetector } from '../src/dance/beat-detector.mjs';
+import { PulseDetector } from '../src/dance/pulse-detector.mjs';
 
-const stdout = process.stdout;
+const { stdout } = process;
 
 const args = process.argv.slice(2);
 function argValue(name, fallback) {
@@ -101,7 +102,9 @@ function makeAnalyser(frames) {
 	return {
 		frequencyBinCount: FFT_SIZE / 2,
 		minDecibels: -100,
-		setFrame(i) { frameIdx = i; },
+		setFrame(i) {
+			frameIdx = i;
+		},
 		getFloatFrequencyData(buf) {
 			const f = frames[Math.min(frameIdx, frames.length - 1)];
 			if(!f) {
@@ -151,7 +154,7 @@ function scoreAgainstGrid(firings, periodSec, phaseSec, durationSec) {
 	}
 
 	// circular statistics on firing phase
-	let sumRe = 0, sumIm = 0;
+	let sumRe = 0; let sumIm = 0;
 	for(const p of phases) {
 		sumRe += Math.cos(2 * Math.PI * p);
 		sumIm += Math.sin(2 * Math.PI * p);
@@ -204,11 +207,12 @@ const run = Object.values(doc.tracks).filter(e =>
 	e.beatGrid && e.track && byHash.has(e.track.hash))
 	.slice(0, limit > 0 ? limit : Infinity);
 
-const DETS = ['hybrid', 'spectral'];
+const DETS = ['hybrid', 'spectral', 'pulse'];
 const results = { meta: { rate, seconds, at: new Date().toISOString() }, tracks: {} };
-const agg = Object.fromEntries(DETS.map(d => [d, {
-	n: 0, f1: [], R: [], reg: [], ttl: [], danceable: 0, stalled: 0, tempoOk: 0
-}]));
+const agg = {};
+for(const d of DETS) {
+	agg[d] = { n: 0, f1: [], R: [], reg: [], ttl: [], danceable: 0, stalled: 0, tempoOk: 0 };
+}
 
 const start = Date.now();
 let done = 0;
@@ -244,7 +248,9 @@ for(const entry of run) {
 	const per = {};
 	for(const name of DETS) {
 		const det = name === 'hybrid'
-			? new HybridDetector(rate) : new BeatDetector(rate);
+			? new HybridDetector(rate)
+			: name === 'spectral' ? new BeatDetector(rate)
+			: new PulseDetector(rate);
 		const firings = [];
 		let bpm = 0;
 		const nFrames = frames.length;
@@ -273,12 +279,18 @@ for(const entry of run) {
 			&& s.R > LOCK_R && tempoErr != null && tempoErr < 0.15 && !stalled;
 
 		per[name] = {
-			firings: firings.length, precision: +s.precision.toFixed(3),
-			recall: +s.recall.toFixed(3), f1: +s.f1.toFixed(3),
-			R: +s.R.toFixed(3), offsetMs: Math.round(s.offsetMs),
-			reg: +reg.toFixed(3), ttl: ttl == null ? null : +ttl.toFixed(1),
-			bpm: +bpm.toFixed(1), tempoErr: tempoErr == null ? null : +tempoErr.toFixed(3),
-			stalled, danceable
+			firings: firings.length,
+			precision: +s.precision.toFixed(3),
+			recall: +s.recall.toFixed(3),
+			f1: +s.f1.toFixed(3),
+			R: +s.R.toFixed(3),
+			offsetMs: Math.round(s.offsetMs),
+			reg: +reg.toFixed(3),
+			ttl: ttl == null ? null : +ttl.toFixed(1),
+			bpm: +bpm.toFixed(1),
+			tempoErr: tempoErr == null ? null : +tempoErr.toFixed(3),
+			stalled,
+			danceable
 		};
 
 		const a = agg[name];

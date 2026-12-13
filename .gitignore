@@ -10,3 +10,4 @@ PLAN.md
 # Analysis working artifacts (regenerable via scripts/analyze-tracks.mjs)
 analysis-results.json
 _analysis/
+eval-*.json
