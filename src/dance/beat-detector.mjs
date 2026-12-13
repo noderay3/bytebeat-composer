@@ -151,19 +151,22 @@ export class BeatDetector {
 	}
 
 	// Pull magnitudes from the analyser. AnalyserNode already applies a Blackman
-	// window + FFT internally; we convert dB→linear and apply the same 1/fftSize
-	// scale Swift used so absolute flux thresholds stay roughly comparable.
+	// window + FFT internally; we convert dB→linear. No 1/fftSize normalization:
+	// the absolute flux thresholds (0.005 etc.) are calibrated on the raw
+	// dB→linear scale — the same scale HybridDetector uses with the same
+	// constants. (An earlier 1/fftSize division shrank flux ~1000×, putting
+	// typical onsets below minAbsoluteFlux: beats fired only on from-silence
+	// transients, then the gate shut — the "spectral stall" bug.)
 	_loadMagnitudes(analyser) {
 		const freqCount = analyser.frequencyBinCount;
 		const scratch = this._dbScratch.length >= freqCount ? this._dbScratch : (this._dbScratch = new Float32Array(freqCount));
 		analyser.getFloatFrequencyData(scratch);
-		const invFft = 1.0 / this.fftSize;
 		const n = Math.min(this.halfN, freqCount);
 		for(let i = 0; i < n; i++) {
 			const db = scratch[i];
 			// guard -Infinity (silent bin)
 			const lin = db <= -160 ? 0 : Math.pow(10, db * 0.05);
-			this.magnitudes[i] = lin * invFft;
+			this.magnitudes[i] = lin;
 		}
 	}
 
