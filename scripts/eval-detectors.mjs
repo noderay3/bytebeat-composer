@@ -137,14 +137,20 @@ function computeFrames(samples) {
 }
 
 /// Multiple-aware metrics of firings (s) vs a grid (periodSec, phaseSec).
-function scoreAgainstGrid(firings, periodSec, phaseSec, durationSec) {
+/// windowStart: only count firings/expected beats at/after this time —
+/// used for the post-lock R (the cat's steady-state behavior).
+function scoreAgainstGrid(firings, periodSec, phaseSec, durationSec, windowStart = 0) {
 	const n = Math.max(1, Math.ceil(durationSec / periodSec));
 	const expected = [];
-	for(let k = 0; k < n; k++) expected.push(phaseSec + k * periodSec);
+	for(let k = 0; k < n; k++) {
+		const t = phaseSec + k * periodSec;
+		if(t >= windowStart - TOL_S) expected.push(t);
+	}
 
 	let hits = 0;
 	const phases = [];
 	for(const t of firings) {
+		if(t < windowStart) continue;
 		const pos = ((t - phaseSec) % periodSec + periodSec) % periodSec;
 		phases.push(pos / periodSec);
 		const dist = Math.min(
@@ -211,7 +217,7 @@ const DETS = ['hybrid', 'spectral', 'pulse'];
 const results = { meta: { rate, seconds, at: new Date().toISOString() }, tracks: {} };
 const agg = {};
 for(const d of DETS) {
-	agg[d] = { n: 0, f1: [], R: [], reg: [], ttl: [], danceable: 0, stalled: 0, tempoOk: 0 };
+	agg[d] = { n: 0, f1: [], R: [], Rpost: [], reg: [], ttl: [], danceable: 0, stalled: 0, tempoOk: 0 };
 }
 
 const start = Date.now();
@@ -242,8 +248,8 @@ for(const entry of run) {
 
 	// grid in eval-rate seconds
 	const k = rate / trackRate;
-	const periodSec = entry.beatGrid.periodSamples * k / rate;
-	const phaseSec = entry.beatGrid.phaseSamples * k / rate;
+	const gridPeriodSec = entry.beatGrid.periodSamples * k / rate;
+	const gridPhaseSec = entry.beatGrid.phaseSamples * k / rate;
 
 	const per = {};
 	for(const name of DETS) {
@@ -251,6 +257,10 @@ for(const entry of run) {
 			? new HybridDetector(rate)
 			: name === 'spectral' ? new BeatDetector(rate)
 			: new PulseDetector(rate);
+		if(name === 'pulse' && track.symbolicPeriod) {
+			// bytebeat loop hint: symbolic loop period, converted to eval rate
+			det.configure({ loopLengthSamples: Math.round(track.symbolicPeriod * rate / trackRate) });
+		}
 		const firings = [];
 		let bpm = 0;
 		const nFrames = frames.length;
@@ -261,13 +271,29 @@ for(const entry of run) {
 			if(det.isBeat) firings.push(t);
 			bpm = det.estimatedBPM;
 		}
-		const s = scoreAgainstGrid(firings, periodSec, phaseSec, durationSec);
+		const s = scoreAgainstGrid(firings, gridPeriodSec, gridPhaseSec, durationSec);
+		// Octave-aware train selection: the stored grid can lock to the
+		// loop period (8192-sample loops → 58.6 BPM) when the true beat is
+		// twice as fast, or double-time when the true beat is slower.
+		// Score against whichever train — grid, grid/2, or grid×2 — the
+		// firings are most phase-coherent with.
+		const sHalf = scoreAgainstGrid(firings, gridPeriodSec / 2, gridPhaseSec, durationSec);
+		const sDouble = scoreAgainstGrid(firings, gridPeriodSec * 2, gridPhaseSec, durationSec);
+		const cands = [
+			{ R: s.R, periodSec: gridPeriodSec, phaseSec: gridPhaseSec, score: s },
+			{ R: sHalf.R, periodSec: gridPeriodSec / 2, phaseSec: gridPhaseSec, score: sHalf },
+			{ R: sDouble.R, periodSec: gridPeriodSec * 2, phaseSec: gridPhaseSec, score: sDouble }
+		];
+		const train = cands.reduce((a, b) => b.R > a.R ? b : a);
+		// Post-lock R: steady-state behavior over the last 15 s. The full-
+		// window R conflates the find-the-beat period with lock quality.
+		const sPost = scoreAgainstGrid(firings, train.periodSec, train.phaseSec, durationSec, 15);
 		const reg = regularity(firings);
-		const ttl = timeToLock(firings, periodSec, phaseSec, durationSec);
+		const ttl = timeToLock(firings, train.periodSec, train.phaseSec, durationSec);
 		// tempo correct if log2 ratio is within 0.15 of an integer
 		let tempoErr = null;
-		if(bpm > 0 && periodSec > 0) {
-			const ratio = Math.log2(bpm * periodSec / 60);
+		if(bpm > 0 && train.periodSec > 0) {
+			const ratio = Math.log2(bpm * train.periodSec / 60);
 			tempoErr = Math.abs(ratio - Math.round(ratio));
 		}
 		const buckets = [];
@@ -276,15 +302,16 @@ for(const entry of run) {
 		}
 		const stalled = durationSec > 10 && buckets.slice(1).some(b => b === 0);
 		const danceable = ttl != null && ttl <= 10
-			&& s.R > LOCK_R && tempoErr != null && tempoErr < 0.15 && !stalled;
+			&& sPost.R > LOCK_R && tempoErr != null && tempoErr < 0.15 && !stalled;
 
 		per[name] = {
 			firings: firings.length,
-			precision: +s.precision.toFixed(3),
-			recall: +s.recall.toFixed(3),
-			f1: +s.f1.toFixed(3),
-			R: +s.R.toFixed(3),
-			offsetMs: Math.round(s.offsetMs),
+			precision: +train.score.precision.toFixed(3),
+			recall: +train.score.recall.toFixed(3),
+			f1: +train.score.f1.toFixed(3),
+			R: +train.R.toFixed(3),
+			Rpost: +sPost.R.toFixed(3),
+			offsetMs: Math.round(train.score.offsetMs),
 			reg: +reg.toFixed(3),
 			ttl: ttl == null ? null : +ttl.toFixed(1),
 			bpm: +bpm.toFixed(1),
@@ -295,8 +322,9 @@ for(const entry of run) {
 
 		const a = agg[name];
 		a.n++;
-		a.f1.push(s.f1);
-		a.R.push(s.R);
+		a.f1.push(train.score.f1);
+		a.R.push(train.R);
+		a.Rpost.push(sPost.R);
 		a.reg.push(reg);
 		if(ttl != null) a.ttl.push(ttl);
 		if(danceable) a.danceable++;
@@ -321,6 +349,7 @@ for(const name of DETS) {
 	console.log(`${ name }: n ${ a.n } `
 		+ `| F1 med ${ med(a.f1).toFixed(2) } `
 		+ `| R med ${ med(a.R).toFixed(2) } `
+		+ `| Rpost med ${ med(a.Rpost).toFixed(2) } `
 		+ `| reg med ${ med(a.reg).toFixed(2) } `
 		+ `| lock≤10s ${ (100 * a.ttl.filter(t => t <= 10).length / a.n).toFixed(0) }% `
 		+ `| DANCEABLE ${ (100 * a.danceable / a.n).toFixed(0) }% `

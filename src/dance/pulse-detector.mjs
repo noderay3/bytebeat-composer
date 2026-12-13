@@ -31,16 +31,23 @@ const SUPERFLUX_MAX_W = 3;
 // BTrack adaptive threshold: centered moving mean over the flux history
 const FLUX_HISTORY = 32;
 const FLUX_WINDOW_HALF = 7;
-const FLUX_THRESHOLD_OFFSET = 0.005;
+const FLUX_THRESHOLD_OFFSET = 0.003;
 
 // High-band click auto-disable: below this running peak of high-band flux
 // the band carries no program content (8 kHz renders) — skip confirmation.
 const HIGH_FLUX_PEAK_MIN = 1e-4;
 
 // Phase oscillator
-const OSC_AGREEMENT = 0.2;        // max phase error for an onset to "agree"
 const OSC_PREDICTIVE_MIN = 0.3;   // min confidence × predictive to fire unsupported
 const OSC_PREDICTIVE_HORIZON = 4; // cycles of onset support predictive fire
+
+// Onset-phase histogram: the beat phase is the dominant onset cluster.
+// Subdivision onsets (fills, hats) spread across bins instead of vetoing.
+const PHASE_BINS = 24;
+const PHASE_HIST_DECAY = 0.92;    // per crossing; half-life ~8 cycles
+const PHASE_MIN_EVIDENCE = 3;     // histogram mass before firing starts
+const OSC_ONSET_WINDOW = 0.15;    // onset within ±this of the reference = the beat
+const OSC_REFRACTORY = 0.85;      // min fraction of a period between firings
 
 // Style inference window
 const STYLE_WINDOW_SEC = 4;
@@ -118,7 +125,8 @@ export class PulseDetector {
 		this._oscPhase = 0;
 		this._oscPeriod = 0;
 		this._onsetSinceCrossing = false;
-		this._lastOnsetPhaseErr = 0;
+		this._phaseHist = new Float32Array(PHASE_BINS);
+		this._phaseRefBin = -1;
 
 		// Downbeat state
 		this._downbeatCounter = 0;
@@ -192,7 +200,8 @@ export class PulseDetector {
 		this._oscPhase = 0;
 		this._oscPeriod = 0;
 		this._onsetSinceCrossing = false;
-		this._lastOnsetPhaseErr = 0;
+		this._phaseHist.fill(0);
+		this._phaseRefBin = -1;
 		this._downbeatCounter = 0;
 		this._recentBeatEnergies = [];
 		this._styleWindowStart = 0;
@@ -327,6 +336,11 @@ export class PulseDetector {
 		const onCooldown = (now - this._lastOnsetTime) < adaptiveCooldown;
 
 		if(candidate && !onCooldown) {
+			// onset strength: how far above its own threshold — strong
+			// kicks outweigh weak melodic notes in the phase histogram
+			const weight = Math.min(3, Math.max(0.5, bassOnset
+				? bassFlux / bassThreshold
+				: midFlux / midThreshold));
 			this._lastOnsetTime = now;
 			if(bassOnset) this._lastBassOnsetTime = now;
 			this._beatTimestamps.push(now);
@@ -338,27 +352,39 @@ export class PulseDetector {
 				if(this._recentIntervals.length > MAX_RECENT_INTERVALS) this._recentIntervals.shift();
 			}
 			if(this._oscActive) {
-				// Phase error: how far the onset is from the predicted beat.
-				let err = this._oscPhase;
-				if(err > 0.5) err -= 1;
-				this._lastOnsetPhaseErr = err;
-				// Correction: fast capture when far from lock, confidence-
-				// scaled nudge near lock, clamped to ±0.25 period.
-				const gain = 0.3 * this.beatPredictionConfidence;
-				const corr = Math.abs(err) > 0.25
-					? err * 0.5
-					: Math.max(-0.25, Math.min(0.25, err * gain));
-				this._oscPhase -= corr;
-				if(this._oscPhase < 0) this._oscPhase += 1;
+				// Bin this onset's phase, weighted by onset strength — the
+				// histogram peak becomes the beat reference. Fractional
+				// binning (spread across the two nearest bins) keeps the
+				// cluster sharp under frame jitter. No incremental
+				// correction: subdivision onsets spread across bins
+				// instead of yanking the phase.
+				const pos = this._oscPhase * PHASE_BINS;
+				const idx = Math.floor(pos);
+				const frac = pos - idx;
+				this._phaseHist[idx % PHASE_BINS] += weight * (1 - frac);
+				this._phaseHist[(idx + 1) % PHASE_BINS] += weight * frac;
+				// Onset-quantized firing: an onset landing on the beat
+				// reference IS the beat — fire at its precise time instead
+				// of waiting for the crossing (kills period-drift scatter).
+				if(this._canFire(now)) {
+					const ref = this._beatPhaseRef();
+					const rel = (this._oscPhase - ref + 1) % 1;
+					if(rel <= OSC_ONSET_WINDOW || rel >= 1 - OSC_ONSET_WINDOW) {
+						this.isBeat = true;
+						this.lastBeatTime = now;
+						this._updateDownbeat();
+					}
+				}
 			}
 			this._onsetSinceCrossing = true;
 			this._tallyStyle(now, bassOnset, midOnset, highFlux > highThreshold);
 		}
 	}
 
-	// The oscillator fires isBeat on flywheel crossings — onsets only
-	// correct phase. This replaces the old predictive-fire overdue path:
-	// no double-firing, drift-free between onsets, and beatPhase for free.
+	// The oscillator fires isBeat when the flywheel passes the dominant
+	// onset-cluster phase (the beat). This replaces the old predictive-fire
+	// overdue path: no double-firing, drift-free between onsets, and
+	// beatPhase for free.
 	_updateOscillator(now, dt) {
 		if(this.beatInterval <= 0) {
 			this.beatPhase = 0;
@@ -370,30 +396,63 @@ export class PulseDetector {
 			this._oscPhase = 0;
 		}
 		this._oscPeriod = this.beatInterval;
+		const ref = this._beatPhaseRef();
+		const prevRel = (this._oscPhase - ref + 1) % 1;
 		this._oscPhase += dt / this._oscPeriod;
-		if(this._oscPhase >= 1) {
-			this._oscPhase -= 1;
-			this._fireOnCrossing(now);
+		if(this._oscPhase >= 1) this._oscPhase -= 1;
+		const rel = (this._oscPhase - ref + 1) % 1;
+		if(rel < prevRel) {
+			// crossed the beat reference
+			for(let i = 0; i < PHASE_BINS; i++) this._phaseHist[i] *= PHASE_HIST_DECAY;
+			if(this._canFire(now)) {
+				this._fireOnCrossing(now);
+			}
 			this._onsetSinceCrossing = false;
 		}
-		this.beatPhase = this._oscPhase;
-		this.timeToNextBeat = (1 - this._oscPhase) * this._oscPeriod;
+		this.beatPhase = rel;
+		this.timeToNextBeat = (1 - rel) * this._oscPeriod;
+	}
+
+	// Dominant onset-cluster phase in oscillator coordinates (0..1).
+	_beatPhaseRef() {
+		let sum = 0; let max = 0; let maxIdx = 0;
+		for(let i = 0; i < PHASE_BINS; i++) {
+			sum += this._phaseHist[i];
+			if(this._phaseHist[i] > max) {
+				max = this._phaseHist[i];
+				maxIdx = i;
+			}
+		}
+		if(sum < PHASE_MIN_EVIDENCE || max <= 0) return 0;
+		const a = this._phaseHist[(maxIdx - 1 + PHASE_BINS) % PHASE_BINS];
+		const b = this._phaseHist[maxIdx];
+		const c = this._phaseHist[(maxIdx + 1) % PHASE_BINS];
+		const denom = a - 2 * b + c;
+		let peak = maxIdx;
+		if(Math.abs(denom) > 1e-6) peak = maxIdx + 0.5 * (a - c) / denom;
+		return ((peak + 0.5) / PHASE_BINS) % 1;
+	}
+
+	// Refractory: a beat just fired can't fire again — reference moves and
+	// mid-cycle predictive crossings must not double-fire.
+	_canFire(now) {
+		return now - this.lastBeatTime >= OSC_REFRACTORY * this._oscPeriod;
 	}
 
 	_fireOnCrossing(now) {
 		const period = this._oscPeriod;
-		// An onset this cycle that agrees with the flywheel supports firing.
-		const onsetSupport = this._onsetSinceCrossing
-			&& Math.abs(this._lastOnsetPhaseErr) <= OSC_AGREEMENT;
-		// Predictive fire: high confidence, user allows it, and no recent
-		// onset contradicts the flywheel. Requires onset energy within the
-		// last few cycles — the cat must not dance to silence.
+		// Not enough onset evidence yet — the beat reference isn't formed.
+		let mass = 0;
+		for(let i = 0; i < PHASE_BINS; i++) mass += this._phaseHist[i];
+		if(mass < PHASE_MIN_EVIDENCE) return;
+		// An onset this cycle supports firing; high confidence fills cycles
+		// the onset stage missed. Requires onset energy within the last few
+		// cycles — the cat must not dance to silence.
+		const onsetSupport = this._onsetSinceCrossing;
 		const recentOnset = (now - this._lastOnsetTime) < OSC_PREDICTIVE_HORIZON * period;
-		const contradicted = recentOnset
-			&& Math.abs(this._lastOnsetPhaseErr) > OSC_AGREEMENT;
 		const predictiveFire = this.predictive > 0
 			&& this.beatPredictionConfidence * this.predictive > OSC_PREDICTIVE_MIN
-			&& recentOnset && !contradicted;
+			&& recentOnset;
 		if(onsetSupport || predictiveFire) {
 			this.isBeat = true;
 			this.lastBeatTime = now;
