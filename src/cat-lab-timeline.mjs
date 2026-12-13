@@ -2,12 +2,16 @@
 // vs detected beats. Canvas-based; the scoring math is exported pure so
 // audits can import it.
 
-const ROWS = ['expected', 'manual', 'spectral', 'hybrid'];
+import { FRAME_COUNT } from './dance/sprite.mjs';
+
+const ROWS = ['expected', 'manual', 'spectral', 'hybrid', 'bytebeat', 'anim'];
 const ROW_COLORS = {
 	expected: '#4f8',
 	manual: '#ff0',
 	spectral: '#f66',
-	hybrid: '#66f'
+	hybrid: '#66f',
+	bytebeat: '#f7f',
+	anim: '#0ff'
 };
 // Hit/miss overlay colors — expected markers turn red when no detector
 // fired near them; detector firings turn orange when nothing expected
@@ -54,7 +58,9 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 	let envMax = 1;
 	let binSize = sampleRate / envRate;
 	let expected = [];    // [{ sample, level }]
-	const markers = { manual: [], spectral: [], hybrid: [] };    // [{ sample, level }]
+	const markers = { manual: [], spectral: [], hybrid: [], bytebeat: [] };
+	let keyframes = [];    // frame indices — gridlines in the anim row
+	const anim = [];    // [{ sample, frame }] — engine trace
 
 	function sampleToX(sample, windowStart, windowSamples, width) {
 		return (sample - windowStart) / windowSamples * width;
@@ -99,9 +105,22 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 		setSampleRate(rate) {
 			sampleRate = rate;
 		},
-		/// Recorded marker samples for a row ('manual'|'spectral'|'hybrid').
+		/// Recorded marker samples for a row ('manual'|'spectral'|'hybrid'|'bytebeat').
 		rowSamples(row) {
 			return (markers[row] || []).map(m => m.sample);
+		},
+		/// Keyframe frame indices — drawn as gridlines in the anim row.
+		setKeyframes(frames) {
+			keyframes = frames;
+		},
+		/// Record the engine's animation state at the playhead sample.
+		addAnimPoint(sample, frame) {
+			anim.push({ sample, frame });
+			// Bound memory: ~60 points/s, keep ~60 s.
+			if(anim.length > 4000) anim.splice(0, anim.length - 4000);
+		},
+		clearAnim() {
+			anim.length = 0;
 		},
 		/// Expected beat markers [{ sample, level }] (grid- or example-derived).
 		setExpected(list) {
@@ -117,6 +136,7 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 		clearDynamic() {
 			this.clearRow('spectral');
 			this.clearRow('hybrid');
+			this.clearRow('bytebeat');
 		},
 		/// Manual markers as plain sample positions (scoring input).
 		manualSamples() {
@@ -215,10 +235,38 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 			const tol = sampleRate * 0.05;
 			const nearAny = (sample, list) =>
 				list.some(m => Math.abs(m.sample - sample) <= tol);
-			const detectedRows = ['spectral', 'hybrid'];
+			const detectedRows = ['spectral', 'hybrid', 'bytebeat'];
 			const allDetected = detectedRows.flatMap(r => markers[r]);
 			ROWS.forEach((row, i) => {
 				const yTop = envH + i * rowH;
+				if(row === 'anim') {
+					// Engine animation trace: displayedFrame over time, with
+					// horizontal gridlines at the engine's keyframes — the
+					// wave touching a gridline IS a keyframe hit.
+					ctx.strokeStyle = '#333';
+					for(const kf of keyframes) {
+						const y = yTop + (1 - kf / FRAME_COUNT) * rowH;
+						ctx.beginPath();
+						ctx.moveTo(0, y);
+						ctx.lineTo(width, y);
+						ctx.stroke();
+					}
+					ctx.strokeStyle = ROW_COLORS.anim;
+					ctx.beginPath();
+					let started = false;
+					for(const p of anim) {
+						if(p.sample < windowStart) continue;
+						if(p.sample > windowStart + windowSamples) break;
+						const x = sampleToX(p.sample, windowStart, windowSamples, width);
+						const y = yTop + (1 - p.frame / FRAME_COUNT) * rowH;
+						if(!started) {
+							ctx.moveTo(x, y);
+							started = true;
+						} else ctx.lineTo(x, y);
+					}
+					ctx.stroke();
+					return;
+				}
 				const list = row === 'expected' ? expected : markers[row];
 				for(const m of list) {
 					if(!inWindow(m)) continue;

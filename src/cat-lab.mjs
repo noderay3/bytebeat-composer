@@ -8,7 +8,10 @@
 
 import { BeatDetector } from './dance/beat-detector.mjs';
 import { HybridDetector } from './dance/hybrid-detector.mjs';
-import { DanceEngineV3 } from './dance/engine-v3.mjs';
+import { BytebeatDetector } from './dance/bytebeat-detector.mjs';
+import { DanceEngineV1 } from './dance/engine-v1.mjs';
+import { DanceEngineV2 } from './dance/engine-v2.mjs';
+import { DanceEngineV3, BEAT_KEYFRAMES } from './dance/engine-v3.mjs';
 import { SPRITE_URL, drawSpriteFrame } from './dance/sprite.mjs';
 import { compileFormula } from './analysis/eval.mjs';
 import { computeOnsetEnvelope, computeBeatGridFromSamples } from './dance/beat-grid.mjs';
@@ -27,9 +30,12 @@ class CatLab {
 		this.byteSample = 0;
 		this.playing = false;
 
-		this.detector = null;    // hybrid — drives the cat
-		this.spectralDet = null;    // spectral — scored alongside
-		this.engine = null;
+		this.hybridDet = null;    // drives markers; fallback for bytebeat
+		this.spectralDet = null;
+		this.byteDet = null;
+		this.engV1 = null;
+		this.engV2 = null;
+		this.engV3 = null;
 
 		this.grid = null;    // computeBeatGridFromSamples result
 		this.exampleIdx = -1;    // selected LAB_EXAMPLES index, -1 = none
@@ -52,7 +58,10 @@ class CatLab {
 		this.status = $('lab-status');
 		const rate = parseFloat($('lab-rate').value);
 		this.timeline = createTimeline($('lab-timeline-canvas'), { sampleRate: rate });
+		this.timeline.setKeyframes(BEAT_KEYFRAMES);
 		$('lab-timeline-canvas').addEventListener('click', e => this._onTimelineClick(e));
+		$('lab-det').addEventListener('change', () => this._updateComboStatus());
+		$('lab-eng').addEventListener('change', () => this._updateComboStatus());
 		const exSel = $('lab-example');
 		LAB_EXAMPLES.forEach((ex, i) => {
 			const opt = document.createElement('option');
@@ -110,7 +119,7 @@ class CatLab {
 
 	async play() {
 		try {
-			if(!this.audioCtx) await this._initAudio();
+			if(!this.workletNode) await this._initAudio();
 			if(this.audioCtx.state === 'suspended') await this.audioCtx.resume();
 			const code = $('lab-code').value;
 			const mode = $('lab-mode').value;
@@ -143,11 +152,16 @@ class CatLab {
 			port.postMessage({ isPlaying: true, playbackSpeed: 1, resetTime: true });
 			this.playing = true;
 			this.timeline.clearDynamic();
+			this.timeline.clearAnim();
 			const conf = grid
 				? ` · grid ${ grid.bpm.toFixed(1) } BPM (conf ${ grid.confidence.toFixed(2) })`
 				: ' · no grid';
 			this.setStatus(`playing · ${ mode } @ ${ sampleRate } Hz${ conf }`);
 		} catch(e) {
+			// Init failed — drop partial state so the next click retries
+			// from scratch and surfaces the real error.
+			this.audioCtx = null;
+			this.workletNode = null;
 			this.setStatus(`play failed: ${ e.message }`);
 			console.error('[lab]', e);
 		}
@@ -158,6 +172,7 @@ class CatLab {
 		this.workletNode.port.postMessage({ isPlaying: false, resetTime: true });
 		this.playing = false;
 		this.timeline.clearDynamic();
+		this.timeline.clearAnim();
 		this.setStatus('stopped');
 	}
 
@@ -198,7 +213,7 @@ class CatLab {
 		const manual = this.timeline.manualSamples();
 		const expected = manual.length ? manual : this.timeline.expectedSamples();
 		const rows = [];
-		for(const row of ['spectral', 'hybrid']) {
+		for(const row of ['spectral', 'hybrid', 'bytebeat']) {
 			const detected = this.timeline.rowSamples(row);
 			const s = expected.length ? scoreOnsets(expected, detected, tol) : null;
 			const fmt = v => v == null ? '—' : `${ (v * 100).toFixed(0) }%`;
@@ -210,24 +225,90 @@ class CatLab {
 	}
 
 	async _initAudio() {
-		this.audioCtx = new AudioContext();
-		await this.audioCtx.audioWorklet.addModule('./build/audio-processor.mjs');
-		this.workletNode = new AudioWorkletNode(this.audioCtx, 'audioProcessor',
+		// Build everything against locals first — only a fully working
+		// audio graph gets assigned, so a failure leaves nothing behind.
+		const ctx = new AudioContext();
+		await ctx.audioWorklet.addModule('./build/audio-processor.mjs');
+		const worklet = new AudioWorkletNode(ctx, 'audioProcessor',
 			{ outputChannelCount: [2] });
-		this.workletNode.port.addEventListener('message', e => {
+		worklet.port.addEventListener('message', e => {
 			if(typeof e.data.byteSample === 'number') this.byteSample = e.data.byteSample;
 		});
-		this.workletNode.port.start();
-		this.workletNode.connect(this.audioCtx.destination);
-		this.analyser = this.audioCtx.createAnalyser();
-		this.analyser.fftSize = 1024;
+		worklet.port.start();
+		worklet.connect(ctx.destination);
+		const analyser = ctx.createAnalyser();
+		analyser.fftSize = 1024;
 		// Detectors need raw per-frame magnitudes.
-		this.analyser.smoothingTimeConstant = 0;
-		this.workletNode.connect(this.analyser);
-		const sr = this.audioCtx.sampleRate;
-		this.detector = new HybridDetector(sr);
+		analyser.smoothingTimeConstant = 0;
+		worklet.connect(analyser);
+		const sr = ctx.sampleRate;
+		this.hybridDet = new HybridDetector(sr);
 		this.spectralDet = new BeatDetector(sr);
-		this.engine = new DanceEngineV3();
+		// The lab updates the hybrid detector itself every frame, so the
+		// bytebeat detector's fallback is a read-only proxy — delegation
+		// must not double-update hybrid.
+		const hybridProxy = {
+			update() {},
+			get isBeat() {
+				return this.hybridDet.isBeat;
+			},
+			get estimatedBPM() {
+				return this.hybridDet.estimatedBPM;
+			},
+			get bassEnergy() {
+				return this.hybridDet.bassEnergy;
+			},
+			get midEnergy() {
+				return this.hybridDet.midEnergy;
+			},
+			get trebEnergy() {
+				return this.hybridDet.trebEnergy;
+			},
+			get isDownbeat() {
+				return this.hybridDet.isDownbeat;
+			},
+			get beatInBar() {
+				return this.hybridDet.beatInBar;
+			},
+			get kickDensity() {
+				return this.hybridDet.kickDensity;
+			},
+			get snareProminence() {
+				return this.hybridDet.snareProminence;
+			},
+			get beatPredictionConfidence() {
+				return this.hybridDet.beatPredictionConfidence;
+			},
+			get vibeIntensity() {
+				return this.hybridDet.vibeIntensity;
+			}
+		};
+		this.byteDet = new BytebeatDetector(sr, {
+			getSampleCount: () => this.byteSample,
+			getGrid: () => this.grid,
+			fallback: hybridProxy
+		});
+		this.engV1 = new DanceEngineV1();
+		this.engV2 = new DanceEngineV2();
+		this.engV3 = new DanceEngineV3();
+		this.audioCtx = ctx;
+		this.workletNode = worklet;
+		this.analyser = analyser;
+	}
+
+	/// Selected detector (drives the cat) and engine, from the dropdowns.
+	_selectedDetector() {
+		const det = $('lab-det').value;
+		return det === 'spectral' ? this.spectralDet
+			: det === 'bytebeat' ? this.byteDet : this.hybridDet;
+	}
+	_selectedEngine() {
+		const eng = $('lab-eng').value;
+		return eng === 'v2' ? this.engV2 : eng === 'v1' ? this.engV1 : this.engV3;
+	}
+	_updateComboStatus() {
+		if(!this.playing) return;
+		this.setStatus(`playing · ${ $('lab-det').value } + ${ $('lab-eng').value }`);
 	}
 
 	_loop() {
@@ -240,18 +321,29 @@ class CatLab {
 		// Clamp dt — long stalls shouldn't flush engine state.
 		const dt = Math.max(0.001, Math.min(0.05, rawDt));
 
-		if(this.analyser && this.detector && this.playing) {
-			this.detector.update(this.analyser, dt, now);
+		if(this.analyser && this.hybridDet && this.playing) {
+			// All detectors run in parallel on the same analyser so their
+			// firings can be compared; the selected one drives the cat.
+			this.hybridDet.update(this.analyser, dt, now);
 			this.spectralDet.update(this.analyser, dt, now);
-			if(this.detector.isBeat) {
+			this.byteDet.update(this.analyser, dt, now);
+			if(this.hybridDet.isBeat) {
 				this.timeline.addMarker('hybrid', this.byteSample, 1);
 			}
 			if(this.spectralDet.isBeat) {
 				this.timeline.addMarker('spectral', this.byteSample, 1);
 			}
-			this.engine.tick(dt, this.detector, now);
+			// Only record bytebeat firings when its grid is actually
+			// active — when delegating it mirrors hybrid (duplicate rows).
+			if(this.byteDet.gridActive && this.byteDet.isBeat) {
+				this.timeline.addMarker('bytebeat', this.byteSample, 1);
+			}
+			const det = this._selectedDetector();
+			const eng = this._selectedEngine();
+			eng.tick(dt, det, now);
+			this.timeline.addAnimPoint(this.byteSample, eng.displayedFrame | 0);
 			drawSpriteFrame(this.ctx, this.sprite,
-				this.engine.displayedFrame | 0, this.engine.currentScale || 1,
+				eng.displayedFrame | 0, eng.currentScale || 1,
 				this.canvas);
 			if(now - this.lastScore > SCORE_INTERVAL_S) {
 				this.lastScore = now;
