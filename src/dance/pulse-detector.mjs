@@ -25,6 +25,21 @@ const MID_HZ = 2000;
 const PEAK_ATTACK = 0.4;
 const PEAK_DECAY = 0.08;
 
+// SuperFlux max-filter width (bins)
+const SUPERFLUX_MAX_W = 3;
+
+// BTrack adaptive threshold: centered moving mean over the flux history
+const FLUX_HISTORY = 32;
+const FLUX_WINDOW_HALF = 7;
+const FLUX_THRESHOLD_OFFSET = 0.005;
+
+// High-band click auto-disable: below this running peak of high-band flux
+// the band carries no program content (8 kHz renders) — skip confirmation.
+const HIGH_FLUX_PEAK_MIN = 1e-4;
+
+// Style inference window
+const STYLE_WINDOW_SEC = 4;
+
 export class PulseDetector {
 
 	constructor(sampleRate, fftSize = 1024) {
@@ -68,6 +83,27 @@ export class PulseDetector {
 		// Running peaks for band-energy normalization
 		this._bandPeak = { bass: 1e-6, mid: 1e-6, high: 1e-6 };
 
+		// Per-band flux histories for the adaptive thresholds
+		this._bassFluxHistory = new Float32Array(FLUX_HISTORY);
+		this._midFluxHistory = new Float32Array(FLUX_HISTORY);
+		this._highFluxHistory = new Float32Array(FLUX_HISTORY);
+		this._bassFluxIdx = 0;
+		this._midFluxIdx = 0;
+		this._highFluxIdx = 0;
+		this._highFluxPeak = 0;
+
+		// Onset state
+		this._lastOnsetTime = -1e9;
+		this._lastBassOnsetTime = -1e9;
+		this.beatInterval = 0;   // seconds; tempo engine owns this from Task 3
+
+		// Style tallies (4 s window)
+		this._styleWindowStart = 0;
+		this._beatsInWindow = 0;
+		this._bassLedBeats = 0;
+		this._midOnsetsInWindow = 0;
+		this._midWithHighInWindow = 0;
+
 		// Band bin edges, derived from the actual rate/fftSize
 		this._computeBandBins();
 
@@ -98,6 +134,21 @@ export class PulseDetector {
 		this._maxFilteredPrev.fill(0);
 		this._flux.fill(0);
 		this._bandPeak = { bass: 1e-6, mid: 1e-6, high: 1e-6 };
+		this._bassFluxHistory.fill(0);
+		this._midFluxHistory.fill(0);
+		this._highFluxHistory.fill(0);
+		this._bassFluxIdx = 0;
+		this._midFluxIdx = 0;
+		this._highFluxIdx = 0;
+		this._highFluxPeak = 0;
+		this._lastOnsetTime = -1e9;
+		this._lastBassOnsetTime = -1e9;
+		this.beatInterval = 0;
+		this._styleWindowStart = 0;
+		this._beatsInWindow = 0;
+		this._bassLedBeats = 0;
+		this._midOnsetsInWindow = 0;
+		this._midWithHighInWindow = 0;
 		this.isBeat = false;
 		this.isDownbeat = false;
 		this.estimatedBPM = 0;
@@ -135,7 +186,128 @@ export class PulseDetector {
 		this.isBeat = false;
 		this.isDownbeat = false;
 
+		this._updateOnsets(now);
+
+		const beatBoost = this.isBeat ? 0.4 : 0;
+		this.vibeIntensity = Math.min(1.0,
+			this.bassEnergy * 0.5 + this.midEnergy * 0.2 + this.trebEnergy * 0.1 + beatBoost);
+
 		this._lastProcessTime = now;
+	}
+
+	// SuperFlux ODF → per-band adaptive thresholds → onset candidates.
+	_updateOnsets(now) {
+		const { halfN } = this;
+		const mag = this._mag;
+		const prevMag = this._prevMag;
+		const maxFilteredPrev = this._maxFilteredPrev;
+		const flux = this._flux;
+
+		// SuperFlux: maximum filter on previous magnitudes (±3 bins).
+		// Suppresses vibrato/bin-wobble so they don't trigger spurious flux.
+		const w = SUPERFLUX_MAX_W;
+		for(let i = 0; i < halfN; i++) {
+			const lo = Math.max(0, i - w);
+			const hi = Math.min(halfN - 1, i + w);
+			let m = 0;
+			for(let j = lo; j <= hi; j++) {
+				const v = prevMag[j];
+				if(v > m) m = v;
+			}
+			maxFilteredPrev[i] = m;
+		}
+
+		// Half-wave rectified spectral flux, summed per band
+		let bassFlux = 0; let midFlux = 0; let highFlux = 0;
+		for(let i = 0; i < halfN; i++) {
+			const d = mag[i] - maxFilteredPrev[i];
+			const f = d > 0 ? d : 0;
+			flux[i] = f;
+			if(i < this._bassEnd) bassFlux += f;
+			else if(i < this._midEnd) midFlux += f;
+			else highFlux += f;
+		}
+		this._bassFlux = bassFlux;
+		this._midFlux = midFlux;
+		this._highFlux = highFlux;
+
+		// Save magnitudes for next frame's max filter
+		prevMag.set(mag);
+
+		// High-band click auto-disable: a persistently negligible high-band
+		// flux peak means no program content up there (8 kHz renders).
+		this._highFluxPeak = Math.max(highFlux, this._highFluxPeak * 0.999);
+		const clickEnabled = this._highFluxPeak > HIGH_FLUX_PEAK_MIN;
+
+		// BTrack-style adaptive thresholds (centered moving mean), per band
+		const offset = FLUX_THRESHOLD_OFFSET * this.sensitivity;
+		const bassThreshold = this._pushAndThreshold(
+			this._bassFluxHistory, this._bassFluxIdx++, bassFlux) + offset;
+		const midThreshold = this._pushAndThreshold(
+			this._midFluxHistory, this._midFluxIdx++, midFlux) + offset;
+		const highThreshold = this._pushAndThreshold(
+			this._highFluxHistory, this._highFluxIdx++, highFlux) + offset;
+
+		const bassOnset = bassFlux > bassThreshold && bassFlux > this.minFlux
+			// dual-band confirmation: a real kick carries a high-band click —
+			// unless the high band is dead (8 kHz), then accept on flux alone
+			&& (!clickEnabled || highFlux > highThreshold || bassFlux > bassThreshold * 3);
+		const midOnset = midFlux > midThreshold && midFlux > this.minFlux;
+
+		// Mid gate scales with the beat interval — hi-hat/snare-driven
+		// tracks without a strong kick can still contribute.
+		const midGate = Math.max(0.6 * this.beatInterval, 0.15) * 4;
+		const midAllowed = (now - this._lastBassOnsetTime) > midGate;
+
+		const candidate = bassOnset || (midOnset && midAllowed);
+		const adaptiveCooldown = Math.max(this.cooldown, 0.6 * this.beatInterval);
+		const onCooldown = (now - this._lastOnsetTime) < adaptiveCooldown;
+
+		if(candidate && !onCooldown) {
+			this.isBeat = true;
+			this.lastBeatTime = now;
+			this._lastOnsetTime = now;
+			if(bassOnset) this._lastBassOnsetTime = now;
+			this._tallyStyle(now, bassOnset, midOnset, highFlux > highThreshold);
+		}
+	}
+
+	_tallyStyle(now, bassOnset, midOnset, highClick) {
+		if(now - this._styleWindowStart > STYLE_WINDOW_SEC) {
+			this._beatsInWindow = 0;
+			this._bassLedBeats = 0;
+			this._midOnsetsInWindow = 0;
+			this._midWithHighInWindow = 0;
+			this._styleWindowStart = now;
+		}
+		this._beatsInWindow++;
+		if(bassOnset) this._bassLedBeats++;
+		if(midOnset) {
+			this._midOnsetsInWindow++;
+			if(highClick) this._midWithHighInWindow++;
+		}
+		// One definition each: kickDensity = fraction of beats that are
+		// bass-led; snareProminence = fraction of mid onsets with a
+		// high-band co-occurrence. Quiet windows report 0, not stale values.
+		this.kickDensity = this._beatsInWindow > 0
+			? this._bassLedBeats / this._beatsInWindow : 0;
+		this.snareProminence = this._midOnsetsInWindow >= 4
+			? this._midWithHighInWindow / this._midOnsetsInWindow : 0;
+	}
+
+	_pushAndThreshold(history, logicalIndex, value) {
+		const n = history.length;
+		const histIdx = logicalIndex % n;
+		history[histIdx] = value;
+		const filledCount = Math.min(logicalIndex + 1, n);
+		let sum = 0; let count = 0;
+		for(let offset = -FLUX_WINDOW_HALF; offset <= FLUX_WINDOW_HALF; offset++) {
+			const idx = histIdx + offset;
+			const wrapped = ((idx % filledCount) + filledCount) % filledCount;
+			sum += history[wrapped];
+			count++;
+		}
+		return sum / count;
 	}
 
 	// dB → linear, floored at minDecibels, log-compressed. Non-finite bins

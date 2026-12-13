@@ -139,4 +139,102 @@ test('pulse: handles analyser smaller than fftSize/2', async() => {
 	}
 });
 
+// Synthetic analyser: kick (bass bins 0-8 attack/decay) + offbeat hats
+// (mid bins). levelDb shifts the whole spectrum; muteHighBins zeroes all
+// bins above HIGH_CUT (8 kHz-rendered tracks have no content up there).
+const KICK_BPM = 117;
+function makeKickAnalyser(levelDb = 0, bpm = KICK_BPM, muteHighBins = false) {
+	const beatPeriod = 60 / bpm;
+	const binCount = 512;
+	// bins ≥ 85 ≈ 4 kHz at 48 kHz / fftSize 1024
+	return {
+		frequencyBinCount: binCount,
+		tSec: 0,
+		getFloatFrequencyData(buf) {
+			const t = this.tSec;
+			const phase = t % beatPeriod;
+			const kick = Math.exp(-phase * 18);
+			const off = ((t + beatPeriod / 2) % beatPeriod) / beatPeriod;
+			const hat = Math.exp(-off * beatPeriod * 40);
+			for(let i = 0; i < binCount; i++) {
+				let db = -160;
+				if(i < 8) db = -12 - i * 2 + 30 * (kick - 1);
+				else if(i < 64) db = -55 + 20 * hat + 5 * kick;
+				else if(!muteHighBins) db = -80;
+				buf[i] = db + levelDb;
+			}
+		}
+	};
+}
+
+// Run a detector against an analyser for `seconds`, return firing times.
+function runDetector(det, analyser, seconds, fps = 60) {
+	const firings = [];
+	const dt = 1 / fps;
+	for(let f = 0; f < seconds * fps; f++) {
+		const t = f * dt;
+		analyser.tSec = t;
+		det.update(analyser, dt, t);
+		if(det.isBeat) firings.push(t);
+	}
+	return firings;
+}
+
+// Firings within ±50 ms of a kick train at `period` spacing (phase 0).
+function countHits(firings, period, tol = 0.05) {
+	let hits = 0;
+	for(const t of firings) {
+		const pos = t % period;
+		if(Math.min(pos, period - pos) <= tol) hits++;
+	}
+	return hits;
+}
+
+test('pulse: fires on 117 BPM kick train', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const analyser = makeKickAnalyser();
+	const firings = runDetector(det, analyser, 30);
+	const period = 60 / KICK_BPM;
+	const expected = Math.floor(30 / period);
+	const hits = countHits(firings, period);
+	ok(hits >= expected * 0.7,
+		`expected ≥${ Math.floor(expected * 0.7) } hits of ${ expected }, ` +
+		`got ${ hits } (${ firings.length } firings)`);
+});
+
+test('pulse: no double-fire at slow tempo', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const analyser = makeKickAnalyser(0, 60);
+	const firings = runDetector(det, analyser, 30);
+	const period = 1.0;
+	const hits = countHits(firings, period);
+	ok(firings.length > 0, 'no firings at all');
+	const precision = hits / firings.length;
+	ok(precision >= 0.9,
+		`precision ${ precision.toFixed(2) } (${ hits } hits / ${ firings.length } firings)`);
+});
+
+test('pulse: fires on 8 kHz-style spectrum', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const analyser = makeKickAnalyser(0, KICK_BPM, true);
+	const firings = runDetector(det, analyser, 30);
+	const period = 60 / KICK_BPM;
+	const expected = Math.floor(30 / period);
+	const hits = countHits(firings, period);
+	ok(hits >= expected * 0.7,
+		`expected ≥${ Math.floor(expected * 0.7) } hits of ${ expected }, ` +
+		`got ${ hits } (${ firings.length } firings)`);
+});
+
+test('pulse: silent input produces zero firings', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const analyser = makeSilentAnalyser();
+	const firings = runDetector(det, analyser, 10);
+	ok(firings.length === 0, `silent input fired ${ firings.length } times`);
+});
+
 await runAll();
