@@ -40,6 +40,17 @@ const HIGH_FLUX_PEAK_MIN = 1e-4;
 // Style inference window
 const STYLE_WINDOW_SEC = 4;
 
+// Tempo engine
+const ODF_BUFFER_SIZE = 512;
+const AUTO_CORR_INTERVAL = 30;      // frames between histogram recomputes
+const TEMPO_HIST_DECAY = 0.92;
+const PRIOR_CENTER_BPM = 120;
+const PRIOR_LOG_SIGMA = 0.9;
+const HARMONIC_WEIGHT = 0.5;
+const BOOTSTRAP_SEC = 2;            // interval-median bootstrap window
+const MAX_BEAT_TIMESTAMPS = 24;
+const MAX_RECENT_INTERVALS = 16;
+
 export class PulseDetector {
 
 	constructor(sampleRate, fftSize = 1024) {
@@ -104,6 +115,16 @@ export class PulseDetector {
 		this._midOnsetsInWindow = 0;
 		this._midWithHighInWindow = 0;
 
+		// Tempo engine state
+		this._odfBuffer = new Float32Array(ODF_BUFFER_SIZE);
+		this._odfIndex = 0;
+		this._framesSinceAutoCorr = 0;
+		this._avgProcessDt = 1 / 60;
+		this._startTime = 0;
+		this._beatTimestamps = [];
+		this._recentIntervals = [];
+		this._allocHistogram();
+
 		// Band bin edges, derived from the actual rate/fftSize
 		this._computeBandBins();
 
@@ -126,6 +147,13 @@ export class PulseDetector {
 		if('subdivision' in opts) this.subdivision = opts.subdivision;
 		if('predictive' in opts) this.predictive = opts.predictive;
 		if('loopLengthSamples' in opts) this.loopLengthSamples = opts.loopLengthSamples;
+		if('minBPM' in opts || 'maxBPM' in opts) this._allocHistogram();
+	}
+
+	_allocHistogram() {
+		this._tempoMinBPM = Math.round(this.minBPM);
+		this._tempoMaxBPM = Math.round(this.maxBPM);
+		this._tempoHistogram = new Float32Array(this._tempoMaxBPM - this._tempoMinBPM + 1);
 	}
 
 	reset() {
@@ -149,6 +177,14 @@ export class PulseDetector {
 		this._bassLedBeats = 0;
 		this._midOnsetsInWindow = 0;
 		this._midWithHighInWindow = 0;
+		this._odfBuffer.fill(0);
+		this._odfIndex = 0;
+		this._framesSinceAutoCorr = 0;
+		this._avgProcessDt = 1 / 60;
+		this._startTime = 0;
+		this._beatTimestamps = [];
+		this._recentIntervals = [];
+		this._tempoHistogram.fill(0);
 		this.isBeat = false;
 		this.isDownbeat = false;
 		this.estimatedBPM = 0;
@@ -187,6 +223,7 @@ export class PulseDetector {
 		this.isDownbeat = false;
 
 		this._updateOnsets(now);
+		this._updateTempo(now, dt);
 
 		const beatBoost = this.isBeat ? 0.4 : 0;
 		this.vibeIntensity = Math.min(1.0,
@@ -268,8 +305,232 @@ export class PulseDetector {
 			this.lastBeatTime = now;
 			this._lastOnsetTime = now;
 			if(bassOnset) this._lastBassOnsetTime = now;
+			this._beatTimestamps.push(now);
+			if(this._beatTimestamps.length > MAX_BEAT_TIMESTAMPS) this._beatTimestamps.shift();
+			if(this._beatTimestamps.length >= 2) {
+				const iv = this._beatTimestamps[this._beatTimestamps.length - 1]
+					- this._beatTimestamps[this._beatTimestamps.length - 2];
+				this._recentIntervals.push(iv);
+				if(this._recentIntervals.length > MAX_RECENT_INTERVALS) this._recentIntervals.shift();
+			}
 			this._tallyStyle(now, bassOnset, midOnset, highFlux > highThreshold);
 		}
+	}
+
+	// Tempo: interval-median bootstrap for the first ~2 s, then the
+	// autocorrelation tempo histogram is the single authority. Subdivision
+	// reads histogram energies only — no instant octave flips.
+	_updateTempo(now, dt) {
+		if(this._startTime === 0) this._startTime = now;
+
+		// ODF for autocorrelation (mixed band flux)
+		this._odfBuffer[this._odfIndex % ODF_BUFFER_SIZE] = this._bassFlux + this._midFlux * 0.3;
+		this._odfIndex++;
+
+		// EMA the effective tick rate (autocorrelation needs lag→BPM)
+		if(dt > 0 && dt < 0.2) {
+			this._avgProcessDt = this._avgProcessDt * 0.9 + dt * 0.1;
+		}
+
+		if(now - this._startTime < BOOTSTRAP_SEC) {
+			this._bootstrapFromIntervals();
+		}
+
+		this._framesSinceAutoCorr++;
+		if(this._framesSinceAutoCorr >= AUTO_CORR_INTERVAL && this._odfIndex >= 120) {
+			this._framesSinceAutoCorr = 0;
+			this._updateTempoFromAutoCorrelation();
+		}
+
+		this._applySubdivision();
+
+		if(this.estimatedBPM > 0) this.beatInterval = 60 / this.estimatedBPM;
+	}
+
+	_bootstrapFromIntervals() {
+		if(this._recentIntervals.length < 3) return;
+		const sorted = this._recentIntervals.slice().sort((a, b) => a - b);
+		const median = sorted[sorted.length >> 1];
+		if(median <= 0.12 || median >= 2.0) return;
+		const bpm = Math.min(this.maxBPM, Math.max(this.minBPM, 60 / median));
+		if(this.estimatedBPM > 0) {
+			this.estimatedBPM += (bpm - this.estimatedBPM) * 0.5;
+		} else {
+			this.estimatedBPM = bpm;
+		}
+	}
+
+	_updateTempoFromAutoCorrelation() {
+		const filled = Math.min(this._odfIndex, ODF_BUFFER_SIZE);
+		if(filled < 120) return;
+
+		const startIdx = this._odfIndex >= ODF_BUFFER_SIZE ? this._odfIndex % ODF_BUFFER_SIZE : 0;
+		const linear = new Float32Array(filled);
+		let mean = 0;
+		for(let i = 0; i < filled; i++) {
+			const v = this._odfBuffer[(startIdx + i) % ODF_BUFFER_SIZE];
+			linear[i] = v;
+			mean += v;
+		}
+		mean /= filled;
+		for(let i = 0; i < filled; i++) linear[i] -= mean;
+
+		const effectiveFPS = 1.0 / this._avgProcessDt;
+		const minLag = Math.max(2, Math.floor(effectiveFPS * 60.0 / this._tempoMaxBPM));
+		const maxLag = Math.min(filled - 1, Math.floor(effectiveFPS * 60.0 / this._tempoMinBPM));
+		if(maxLag <= minLag) return;
+
+		// decay existing histogram
+		for(let i = 0; i < this._tempoHistogram.length; i++) {
+			this._tempoHistogram[i] *= TEMPO_HIST_DECAY;
+		}
+
+		// raw autocorrelation at each lag
+		const lagCount = maxLag - minLag + 1;
+		const rawCorr = new Float32Array(lagCount);
+		for(let lag = minLag; lag <= maxLag; lag++) {
+			const n = filled - lag;
+			if(n <= 0) continue;
+			let corr = 0;
+			for(let i = 0; i < n; i++) corr += linear[i] * linear[i + lag];
+			const v = corr / n;
+			rawCorr[lag - minLag] = v > 0 ? v : 0;
+		}
+
+		// optional bytebeat hint: boost candidates whose beat period
+		// divides the loop length evenly
+		const loopSec = this.loopLengthSamples > 0
+			? this.loopLengthSamples / this.sampleRate : 0;
+
+		// comb-filter scoring across 4 harmonics, weighted by log-normal prior
+		for(let bpm = this._tempoMinBPM; bpm <= this._tempoMaxBPM; bpm += 1) {
+			const period = effectiveFPS * 60.0 / bpm;
+			let score = 0; let weight = 1.0;
+			for(let h = 1; h <= 4; h++) {
+				const lag = Math.round(period * h);
+				const idx = lag - minLag;
+				if(idx < 0 || idx >= lagCount) break;
+				score += weight * rawCorr[idx];
+				weight *= HARMONIC_WEIGHT;
+			}
+			const logRatio = Math.log(bpm / PRIOR_CENTER_BPM);
+			const prior = Math.exp(-logRatio * logRatio / (2.0 * PRIOR_LOG_SIGMA * PRIOR_LOG_SIGMA));
+			let boost = 1;
+			if(loopSec > 0) {
+				const beatsPerLoop = loopSec / (60 / bpm);
+				if(Math.abs(beatsPerLoop - Math.round(beatsPerLoop)) < 0.02) boost = 1.5;
+			}
+			const bin = bpm - this._tempoMinBPM;
+			if(bin >= 0 && bin < this._tempoHistogram.length) {
+				this._tempoHistogram[bin] += score * prior * boost;
+			}
+		}
+
+		// peak find
+		let maxVal = 0; let maxIdx = 0;
+		for(let i = 0; i < this._tempoHistogram.length; i++) {
+			if(this._tempoHistogram[i] > maxVal) {
+				maxVal = this._tempoHistogram[i];
+				maxIdx = i;
+			}
+		}
+		if(maxVal <= 0) return;
+
+		// octave disambiguation: prefer the higher tempo if beat intervals support it
+		const doubleIdx = Math.floor((maxIdx + this._tempoMinBPM) * 2 - this._tempoMinBPM);
+		if(doubleIdx >= 0 && doubleIdx < this._tempoHistogram.length) {
+			const doubleVal = this._tempoHistogram[doubleIdx];
+			const doubleBPM = doubleIdx + this._tempoMinBPM;
+			const halfBPM = maxIdx + this._tempoMinBPM;
+
+			let intervalSupportsDouble = false;
+			if(this._beatTimestamps.length >= 6) {
+				const ivs = [];
+				for(let k = 1; k < this._beatTimestamps.length; k++) {
+					const iv = this._beatTimestamps[k] - this._beatTimestamps[k - 1];
+					if(iv > 0.12 && iv < 2.0) ivs.push(iv);
+				}
+				if(ivs.length > 0) {
+					ivs.sort((a, b) => a - b);
+					const medIV = ivs[ivs.length >> 1];
+					const ivBPM = 60.0 / medIV;
+					intervalSupportsDouble =
+						Math.abs(ivBPM - doubleBPM) / doubleBPM
+						< Math.abs(ivBPM - halfBPM) / halfBPM;
+				}
+			}
+			if(doubleVal > maxVal * 0.4 && intervalSupportsDouble) {
+				maxIdx = doubleIdx;
+				maxVal = doubleVal;
+			}
+		}
+
+		let bestBPM = maxIdx + this._tempoMinBPM;
+		if(maxIdx > 0 && maxIdx < this._tempoHistogram.length - 1) {
+			const a = this._tempoHistogram[maxIdx - 1];
+			const b = this._tempoHistogram[maxIdx];
+			const c = this._tempoHistogram[maxIdx + 1];
+			const denom = a - 2 * b + c;
+			if(Math.abs(denom) > 1e-6) {
+				bestBPM = maxIdx + this._tempoMinBPM + 0.5 * (a - c) / denom;
+			}
+		}
+
+		if(this.estimatedBPM > 0 && bestBPM > 0) {
+			const bpmDelta = Math.abs(bestBPM - this.estimatedBPM) / this.estimatedBPM;
+			const alpha = bpmDelta < 0.05 ? 0.4 : bpmDelta < 0.15 ? 0.2 : 0.1;
+			this.estimatedBPM = this.estimatedBPM * (1 - alpha) + bestBPM * alpha;
+		} else if(bestBPM > 0) {
+			this.estimatedBPM = bestBPM;
+		}
+		this.estimatedBPM = Math.min(this.maxBPM,
+			Math.max(this.minBPM, this.estimatedBPM));
+
+		// confidence from histogram peak prominence
+		let sum = 0;
+		for(let i = 0; i < this._tempoHistogram.length; i++) sum += this._tempoHistogram[i];
+		const histMean = sum / this._tempoHistogram.length;
+		const prominence = maxVal > 0
+			? Math.min(1, Math.max(0, (maxVal - histMean) / maxVal)) : 0;
+		this.beatPredictionConfidence = this.beatPredictionConfidence * 0.8 + prominence * 0.2;
+	}
+
+	// Octave/subdivision arbitration reads histogram energies ONLY, and the
+	// result is blended — never an instant ×2/÷2 flip.
+	_applySubdivision() {
+		if(this.estimatedBPM <= 0) return;
+		let target = 0;
+		const fullEnergy = this._histogramEnergy(this.estimatedBPM);
+		if(this.subdivision === 'half') {
+			target = this.estimatedBPM / 2;
+		} else if(this.subdivision === 'double') {
+			target = this.estimatedBPM * 2;
+		} else if(this.subdivision === 'auto') {
+			const halfBPM = this.estimatedBPM / 2;
+			const doubleBPM = this.estimatedBPM * 2;
+			const halfEnergy = this._histogramEnergy(halfBPM);
+			const doubleEnergy = this._histogramEnergy(doubleBPM);
+			if(halfBPM >= this._tempoMinBPM && halfEnergy > fullEnergy * 1.2
+					&& halfEnergy > doubleEnergy) {
+				target = halfBPM;
+			} else if(doubleBPM <= this._tempoMaxBPM && doubleEnergy > fullEnergy * 1.2
+					&& doubleEnergy > halfEnergy) {
+				target = doubleBPM;
+			}
+		}
+		// 'integer-only': no subdivision adjustment
+		if(target > 0) {
+			const clamped = Math.min(this.maxBPM, Math.max(this.minBPM, target));
+			this.estimatedBPM += (clamped - this.estimatedBPM) * 0.1;
+		}
+	}
+
+	_histogramEnergy(bpm) {
+		const idx = bpm - this._tempoMinBPM;
+		const lo = Math.floor(idx);
+		if(lo < 0 || lo >= this._tempoHistogram.length - 1) return 0;
+		const frac = idx - lo;
+		return this._tempoHistogram[lo] * (1 - frac) + this._tempoHistogram[lo + 1] * frac;
 	}
 
 	_tallyStyle(now, bassOnset, midOnset, highClick) {

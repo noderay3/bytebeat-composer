@@ -237,4 +237,49 @@ test('pulse: silent input produces zero firings', async() => {
 	ok(firings.length === 0, `silent input fired ${ firings.length } times`);
 });
 
+test('pulse: BPM converges to 117 ±3%', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const analyser = makeKickAnalyser();
+	runDetector(det, analyser, 30);
+	const err = Math.abs(det.estimatedBPM - KICK_BPM) / KICK_BPM;
+	ok(err < 0.03, `estimatedBPM ${ det.estimatedBPM.toFixed(1) }, err ${ (err * 100).toFixed(1) }%`);
+});
+
+test('pulse: clamped octave counts as correct multiple', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	// 256 BPM is above maxBPM (220) — the detector must land on 128,
+	// a valid integer multiple, with real confidence in it.
+	const analyser = makeKickAnalyser(0, 256);
+	runDetector(det, analyser, 30);
+	const err = Math.abs(det.estimatedBPM - 128) / 128;
+	ok(err < 0.03,
+		`estimatedBPM ${ det.estimatedBPM.toFixed(1) }, expected ~128 (err ${ (err * 100).toFixed(1) }%)`);
+	ok(det.beatPredictionConfidence > 0.3,
+		`confidence ${ det.beatPredictionConfidence.toFixed(2) } must exceed 0.3`);
+});
+
+test('pulse: tempo survives a detection gap', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const kick = makeKickAnalyser();
+	const silent = makeSilentAnalyser();
+	const dt = 1 / 60;
+	const firings = [];
+	for(let f = 0; f < 30 * 60; f++) {
+		const t = f * dt;
+		const analyser = t < 10 || t >= 20 ? kick : silent;
+		analyser.tSec = t;
+		det.update(analyser, dt, t);
+		if(det.isBeat) firings.push(t);
+	}
+	const resume = firings.find(t => t >= 20);
+	ok(resume !== undefined && resume < 22,
+		`firings must resume within 2 s of audio resuming (first: ${ resume })`);
+	const err = Math.abs(det.estimatedBPM - KICK_BPM) / KICK_BPM;
+	ok(err < 0.05,
+		`estimatedBPM ${ det.estimatedBPM.toFixed(1) } after gap, err ${ (err * 100).toFixed(1) }%`);
+});
+
 await runAll();
