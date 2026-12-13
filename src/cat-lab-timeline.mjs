@@ -2,8 +2,6 @@
 // vs detected beats. Canvas-based; the scoring math is exported pure so
 // audits can import it.
 
-import { FRAME_COUNT } from './dance/sprite.mjs';
-
 const ROWS = ['expected', 'manual', 'spectral', 'hybrid', 'bytebeat', 'anim'];
 const ROW_COLORS = {
 	expected: '#4f8',
@@ -59,8 +57,7 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 	let binSize = sampleRate / envRate;
 	let expected = [];    // [{ sample, level }]
 	const markers = { manual: [], spectral: [], hybrid: [], bytebeat: [] };
-	let keyframes = [];    // frame indices — gridlines in the anim row
-	const anim = [];    // [{ sample, frame }] — engine trace
+	const anim = [];    // [{ sample, frame: bobPosition }] — engine trace
 
 	function sampleToX(sample, windowStart, windowSamples, width) {
 		return (sample - windowStart) / windowSamples * width;
@@ -109,13 +106,9 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 		rowSamples(row) {
 			return (markers[row] || []).map(m => m.sample);
 		},
-		/// Keyframe frame indices — drawn as gridlines in the anim row.
-		setKeyframes(frames) {
-			keyframes = frames;
-		},
-		/// Record the engine's animation state at the playhead sample.
-		addAnimPoint(sample, frame) {
-			anim.push({ sample, frame });
+		/// Record the engine's bob position (-1..1) at the playhead sample.
+		addAnimPoint(sample, bob) {
+			anim.push({ sample, frame: bob });
 			// Bound memory: ~60 points/s, keep ~60 s.
 			if(anim.length > 4000) anim.splice(0, anim.length - 4000);
 		},
@@ -240,17 +233,17 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 			ROWS.forEach((row, i) => {
 				const yTop = envH + i * rowH;
 				if(row === 'anim') {
-					// Engine animation trace: displayedFrame over time, with
-					// horizontal gridlines at the engine's keyframes — the
-					// wave touching a gridline IS a keyframe hit.
+					// Engine bob trace: bobPosition(phase) ∈ [-1, 1] over
+					// time — a cosine wave whose extremes ARE the keyframe
+					// hits (left/right beats). Beat markers should align
+					// with the wave's peaks and valleys.
 					ctx.strokeStyle = '#333';
-					for(const kf of keyframes) {
-						const y = yTop + (1 - kf / FRAME_COUNT) * rowH;
-						ctx.beginPath();
-						ctx.moveTo(0, y);
-						ctx.lineTo(width, y);
-						ctx.stroke();
-					}
+					ctx.beginPath();
+					ctx.moveTo(0, yTop);
+					ctx.lineTo(width, yTop);
+					ctx.moveTo(0, yTop + rowH);
+					ctx.lineTo(width, yTop + rowH);
+					ctx.stroke();
 					ctx.strokeStyle = ROW_COLORS.anim;
 					ctx.beginPath();
 					let started = false;
@@ -258,7 +251,7 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 						if(p.sample < windowStart) continue;
 						if(p.sample > windowStart + windowSamples) break;
 						const x = sampleToX(p.sample, windowStart, windowSamples, width);
-						const y = yTop + (1 - p.frame / FRAME_COUNT) * rowH;
+						const y = yTop + (1 - (p.frame + 1) / 2) * rowH;
 						if(!started) {
 							ctx.moveTo(x, y);
 							started = true;

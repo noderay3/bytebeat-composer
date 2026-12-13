@@ -11,7 +11,7 @@ import { HybridDetector } from './dance/hybrid-detector.mjs';
 import { BytebeatDetector } from './dance/bytebeat-detector.mjs';
 import { DanceEngineV1 } from './dance/engine-v1.mjs';
 import { DanceEngineV2 } from './dance/engine-v2.mjs';
-import { DanceEngineV3, BEAT_KEYFRAMES } from './dance/engine-v3.mjs';
+import { DanceEngineV3, bobPosition } from './dance/engine-v3.mjs';
 import { SPRITE_URL, drawSpriteFrame } from './dance/sprite.mjs';
 import { compileFormula } from './analysis/eval.mjs';
 import { computeOnsetEnvelope, computeBeatGridFromSamples } from './dance/beat-grid.mjs';
@@ -58,7 +58,6 @@ class CatLab {
 		this.status = $('lab-status');
 		const rate = parseFloat($('lab-rate').value);
 		this.timeline = createTimeline($('lab-timeline-canvas'), { sampleRate: rate });
-		this.timeline.setKeyframes(BEAT_KEYFRAMES);
 		$('lab-timeline-canvas').addEventListener('click', e => this._onTimelineClick(e));
 		$('lab-det').addEventListener('change', () => this._updateComboStatus());
 		$('lab-eng').addEventListener('change', () => this._updateComboStatus());
@@ -341,7 +340,10 @@ class CatLab {
 			const det = this._selectedDetector();
 			const eng = this._selectedEngine();
 			eng.tick(dt, det, now);
-			this.timeline.addAnimPoint(this.byteSample, eng.displayedFrame | 0);
+			// Bob wave: cosine-interpolated -1..1 between keyframes; the
+			// extremes are the keyframe (beat) hits.
+			const phase = typeof eng.phase === 'number' ? eng.phase : eng.displayedFrame;
+			this.timeline.addAnimPoint(this.byteSample, bobPosition(phase));
 			drawSpriteFrame(this.ctx, this.sprite,
 				eng.displayedFrame | 0, eng.currentScale || 1,
 				this.canvas);
