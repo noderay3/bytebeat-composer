@@ -140,6 +140,9 @@ export function createTimeline(canvas, { sampleRate: initialRate, envRate = 250 
 			this.clearRow('hybrid');
 			this.clearRow('pulse');
 			this.clearRow('bytebeat');
+			// stale manual markers would silently override scoring after a
+			// track/example switch
+			this.clearRow('manual');
 		},
 		/// Manual markers as plain sample positions (scoring input).
 		manualSamples() {

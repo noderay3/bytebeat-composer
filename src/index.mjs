@@ -1170,8 +1170,14 @@ globalThis.bytebeat = new class {
 		if(this._catGridCache.has(key)) return this._catGridCache.get(key);
 		const info = getAnalysis(track);
 		if(info && info.beatGrid) {
-			this._catGridCache.set(key, info.beatGrid);
-			return info.beatGrid;
+			// Stored grids lack bpm — derive it (periodSamples is in
+			// track-rate samples; the bytebeat detector's clock matches).
+			const grid = info.beatGrid;
+			if(grid.periodSamples) {
+				grid.bpm = 60 * track.sampleRate / grid.periodSamples;
+			}
+			this._catGridCache.set(key, grid);
+			return grid;
 		}
 		// Not in the corpus — compute once in the background; the cat keeps
 		// dancing on the fallback detector until it resolves.

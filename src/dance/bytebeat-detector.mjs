@@ -86,13 +86,21 @@ export class BytebeatDetector {
 		// Beat crossing: at most one firing per update, never a catch-up
 		// burst after a stall (rAF resume, tab background).
 		this.isBeat = false;
+		let beatIndex = null;
 		if(cur > prev) {
 			const period = grid.periodSamples;
 			const kPrev = Math.floor((prev - grid.phaseSamples) / period);
 			const kCur = Math.floor((cur - grid.phaseSamples) / period);
 			if(kCur > kPrev) this.isBeat = true;
+			beatIndex = kCur;
 		}
-		this.isDownbeat = false;
+		// 4/4 assumption — grids carry no meter. Keep beatInBar and
+		// isDownbeat consistent (downbeat ⇔ beatInBar === 0), matching
+		// what the fallback path reports.
+		if(beatIndex !== null) {
+			this.beatInBar = ((beatIndex % 4) + 4) % 4;
+			this.isDownbeat = this.beatInBar === 0;
+		}
 
 		this._updateEnergies(analyser);
 	}

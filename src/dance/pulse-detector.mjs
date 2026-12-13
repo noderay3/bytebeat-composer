@@ -168,6 +168,13 @@ export class PulseDetector {
 		if('cooldown' in opts) this.cooldown = opts.cooldown;
 		if('minBPM' in opts) this.minBPM = opts.minBPM;
 		if('maxBPM' in opts) this.maxBPM = opts.maxBPM;
+		// keep the pair ordered — an inverted range would make the
+		// histogram allocation below throw
+		if(this.minBPM > this.maxBPM) {
+			const lo = this.minBPM;
+			this.minBPM = this.maxBPM;
+			this.maxBPM = lo;
+		}
 		if('subdivision' in opts) this.subdivision = opts.subdivision;
 		if('predictive' in opts) this.predictive = opts.predictive;
 		if('loopLengthSamples' in opts) this.loopLengthSamples = opts.loopLengthSamples;
@@ -240,6 +247,8 @@ export class PulseDetector {
 		// whatever bins are available (no stale-magnitude diffs, no throw).
 		if(analyser.frequencyBinCount !== this.halfN) {
 			this.halfN = analyser.frequencyBinCount;
+			// keep binHz correct for the resized analyser
+			this.fftSize = this.halfN * 2;
 			this._magsDb = new Float32Array(this.halfN);
 			this._mag = new Float32Array(this.halfN);
 			this._prevMag = new Float32Array(this.halfN);
@@ -634,6 +643,10 @@ export class PulseDetector {
 				bestBPM = maxIdx + this._tempoMinBPM + 0.5 * (a - c) / denom;
 			}
 		}
+		// histogram peak is the subdivision anchor — the fixed 'half'/
+		// 'double' modes must target it, not the live estimate (which
+		// would run away geometrically under the per-frame blend)
+		this._histPeakBPM = bestBPM;
 
 		if(this.estimatedBPM > 0 && bestBPM > 0) {
 			const bpmDelta = Math.abs(bestBPM - this.estimatedBPM) / this.estimatedBPM;
@@ -658,15 +671,19 @@ export class PulseDetector {
 	// result is blended — never an instant ×2/÷2 flip.
 	_applySubdivision() {
 		if(this.estimatedBPM <= 0) return;
+		// Anchor on the histogram peak, not the live estimate — a target
+		// relative to estimatedBPM runs away geometrically under the
+		// per-frame blend below.
+		const anchor = this._histPeakBPM || this.estimatedBPM;
 		let target = 0;
-		const fullEnergy = this._histogramEnergy(this.estimatedBPM);
+		const fullEnergy = this._histogramEnergy(anchor);
 		if(this.subdivision === 'half') {
-			target = this.estimatedBPM / 2;
+			target = anchor / 2;
 		} else if(this.subdivision === 'double') {
-			target = this.estimatedBPM * 2;
+			target = anchor * 2;
 		} else if(this.subdivision === 'auto') {
-			const halfBPM = this.estimatedBPM / 2;
-			const doubleBPM = this.estimatedBPM * 2;
+			const halfBPM = anchor / 2;
+			const doubleBPM = anchor * 2;
 			const halfEnergy = this._histogramEnergy(halfBPM);
 			const doubleEnergy = this._histogramEnergy(doubleBPM);
 			if(halfBPM >= this._tempoMinBPM && halfEnergy > fullEnergy * 1.2
@@ -687,8 +704,10 @@ export class PulseDetector {
 	_histogramEnergy(bpm) {
 		const idx = bpm - this._tempoMinBPM;
 		const lo = Math.floor(idx);
-		if(lo < 0 || lo >= this._tempoHistogram.length - 1) return 0;
+		// allow lo == length - 1 when frac is 0 — the top bin is readable
+		if(lo < 0 || lo >= this._tempoHistogram.length) return 0;
 		const frac = idx - lo;
+		if(lo === this._tempoHistogram.length - 1) return this._tempoHistogram[lo];
 		return this._tempoHistogram[lo] * (1 - frac) + this._tempoHistogram[lo + 1] * frac;
 	}
 
