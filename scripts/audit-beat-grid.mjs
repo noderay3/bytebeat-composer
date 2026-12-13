@@ -131,14 +131,9 @@ test('computeBeatGridFromSamples matches computeBeatGrid', async () => {
 	near(g1.periodSamples, g2.periodSamples, 1, 'period mismatch');
 });
 
-// --- BytebeatDetector (Task 4 — tests register only when present) ----
+// --- BytebeatDetector ------------------------------------------------
 
-let BytebeatDetector = null;
-try {
-	({ BytebeatDetector } = await import(DETECTOR_PATH));
-} catch(_) { /* not implemented yet */ }
-
-if(BytebeatDetector) {
+const { BytebeatDetector } = await import(DETECTOR_PATH);
 
 	function stubAnalyser() {
 		return {
@@ -234,12 +229,12 @@ if(BytebeatDetector) {
 		ok(det.gridActive === false, 'gridActive should be false');
 	});
 
-	test('detector: grid provider computed once across instances', async () => {
-		let calls = 0;
+	test('detector: grid provider computes once across instances', async () => {
+		let computes = 0;
 		const cache = new Map();
 		const provider = hash => {
-			calls++;
 			if(!cache.has(hash)) {
+				computes++;
 				cache.set(hash, { bpm: 117.2, periodSamples: 4096, phaseSamples: 0, confidence: 0.9 });
 			}
 			return cache.get(hash);
@@ -267,8 +262,7 @@ if(BytebeatDetector) {
 		const analyser = stubAnalyser();
 		a.update(analyser, 1 / 60, 0);
 		b.update(analyser, 1 / 60, 0);
-		ok(calls === 1, `provider called ${ calls } times, expected 1`);
+		ok(computes === 1, `provider computed ${ computes } times, expected 1`);
 	});
-} // end BytebeatDetector section
 
 await runAll();

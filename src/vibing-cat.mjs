@@ -17,21 +17,26 @@
 
 import { BeatDetector } from './dance/beat-detector.mjs';
 import { HybridDetector } from './dance/hybrid-detector.mjs';
+import { BytebeatDetector } from './dance/bytebeat-detector.mjs';
 import { DanceEngineV1 } from './dance/engine-v1.mjs';
 import { DanceEngineV2 } from './dance/engine-v2.mjs';
 import { DanceEngineV3 } from './dance/engine-v3.mjs';
 import { SPRITE_URL, drawSpriteFrame } from './dance/sprite.mjs';
 
 const STORAGE_ENABLED = 'coderadio.cat.enabled';
-// Bumped to .v2 to reset any cycled-away combo back to Hybrid · Expressive v3
-// (the COMBOS[0] default) on first reload after this commit.
-const STORAGE_COMBO   = 'coderadio.cat.combo.v2';
+// Bumped to .v3 to land existing users on the new Bytebeat default combo.
+const STORAGE_COMBO   = 'coderadio.cat.combo.v3';
 const LONG_PRESS_MS   = 550;
 const TOAST_DURATION  = 1900;
 
 // Detector + engine combinations, in cycle order. Long-press advances
 // the index; click toggles on/off without affecting combo position.
+// Bytebeat combos phase-lock to the track's beat grid (perfect sync);
+// legacy detectors infer tempo from spectra and remain as fallback.
 const COMBOS = [
+	{ name: 'Bytebeat · Expressive v3', det: 'bytebeat', eng: 'v3' },
+	{ name: 'Bytebeat · Groove v2', det: 'bytebeat', eng: 'v2' },
+	{ name: 'Bytebeat · Classic v1', det: 'bytebeat', eng: 'v1' },
 	{ name: 'Hybrid · Expressive v3', det: 'hybrid',   eng: 'v3' },
 	{ name: 'Hybrid · Groove v2',     det: 'hybrid',   eng: 'v2' },
 	{ name: 'Hybrid · Classic v1',    det: 'hybrid',   eng: 'v1' },
@@ -56,9 +61,14 @@ export class VibingCat {
 		// Detectors and engines created lazily once audio is up.
 		this._spectralDet = null;
 		this._hybridDet = null;
+		this._byteDet = null;
 		this._engV1 = null;
 		this._engV2 = null;
 		this._engV3 = null;
+
+		// Sample clock + grid provider for the Bytebeat combos.
+		this._byteSample = 0;
+		this._gridProvider = null;
 
 		this._sprite = new Image();
 		this._spriteReady = false;
@@ -102,7 +112,20 @@ export class VibingCat {
 	attachAudio(audioContext, audioNode) {
 		this.audioContext = audioContext;
 		this.audioNode = audioNode;
+		// Track the worklet's sample clock — the Bytebeat combos phase-lock
+		// to it (posts every 128-sample quantum).
+		if(audioNode && audioNode.port) {
+			audioNode.port.addEventListener('message', e => {
+				if(typeof e.data.byteSample === 'number') this._byteSample = e.data.byteSample;
+			});
+		}
 		if(this.enabled) this._initDanceSystem();
+	}
+
+	/// Installed by index.mjs: returns the current track's beat grid
+	/// ({ bpm, periodSamples, phaseSamples, confidence }) or null.
+	setGridProvider(fn) {
+		this._gridProvider = fn;
 	}
 
 	toggle() {
@@ -168,13 +191,20 @@ export class VibingCat {
 		const sr = this.audioContext.sampleRate;
 		this._spectralDet = new BeatDetector(sr);
 		this._hybridDet = new HybridDetector(sr);
+		this._byteDet = new BytebeatDetector(sr, {
+			getSampleCount: () => this._byteSample,
+			getGrid: () => this._gridProvider ? this._gridProvider() : null,
+			fallback: this._hybridDet
+		});
 		this._engV1 = new DanceEngineV1();
 		this._engV2 = new DanceEngineV2();
 		this._engV3 = new DanceEngineV3();
 	}
 
 	_currentDetector() {
-		return COMBOS[this.comboIdx].det === 'hybrid' ? this._hybridDet : this._spectralDet;
+		const { det } = COMBOS[this.comboIdx];
+		return det === 'hybrid' ? this._hybridDet
+			: det === 'bytebeat' ? this._byteDet : this._spectralDet;
 	}
 
 	_currentEngine() {

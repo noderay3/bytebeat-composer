@@ -10,9 +10,9 @@ const BPM_STATES = 181;	// 40..220 inclusive
 
 // Band ranges in bin indices (fftSize=1024). Differ slightly from Swift's
 // 44.1k assumptions but match the spec in the porting brief.
-const BASS_BIN_LO = 0,  BASS_BIN_HI = 8;	// 0..345 Hz @ 44.1k
-const MID_BIN_LO  = 8,  MID_BIN_HI  = 64;	// 345..2756 Hz
-const TREB_BIN_LO = 64, TREB_BIN_HI = 256;	// 2756..11025 Hz
+export const BASS_BIN_LO = 0,  BASS_BIN_HI = 8;	// 0..345 Hz @ 44.1k
+export const MID_BIN_LO  = 8,  MID_BIN_HI  = 64;	// 345..2756 Hz
+export const TREB_BIN_LO = 64, TREB_BIN_HI = 256;	// 2756..11025 Hz
 // SuperFlux high-band click confirmation (~2-6 kHz). Kicks have a click here;
 // bass notes don't. This is what distinguishes them in the dual-band check.
 const HIGH_BIN_LO = 46, HIGH_BIN_HI = 139;

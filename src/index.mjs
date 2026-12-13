@@ -11,6 +11,7 @@ import { Visualizer } from './visualizer.mjs';
 import { getCodeFromUrl, getUrlFromCode } from './url.mjs';
 import { Highlighter } from './highlighter.mjs';
 import { getAnalysis } from './analysis-data.mjs';
+import { computeBeatGrid } from './dance/beat-grid.mjs';
 import { computePlayMs, formatDuration, effectiveEndSamples, trimJump } from './radio-advance.mjs';
 import { CodeCanvas } from './code-canvas.mjs';
 import { MidiInput } from './midi.mjs';
@@ -1101,6 +1102,31 @@ globalThis.bytebeat = new class {
 		const sr = (track && track.sampleRate) || 8000;
 		return computePlayMs(getAnalysis(track), this.radioSettings, sr);
 	}
+	/// Vibing cat — beat grid for the Bytebeat combos: the corpus grid when
+	/// the analysis has one, otherwise a one-shot background compute cached
+	/// by track hash (at most one compute per track per session).
+	_catGridProvider() {
+		const track = radio.currentTrack;
+		if(!track) return null;
+		if(!this._catGridCache) this._catGridCache = new Map();
+		const key = track.hash || track.code;
+		if(this._catGridCache.has(key)) return this._catGridCache.get(key);
+		const info = getAnalysis(track);
+		if(info && info.beatGrid) {
+			this._catGridCache.set(key, info.beatGrid);
+			return info.beatGrid;
+		}
+		// Not in the corpus — compute once in the background; the cat keeps
+		// dancing on the fallback detector until it resolves.
+		this._catGridCache.set(key, null);
+		computeBeatGrid(track.code, {
+			sampleRate: track.sampleRate,
+			mode: track.mode
+		}).then(grid => {
+			if(grid) this._catGridCache.set(key, grid);
+		}).catch(() => {});
+		return null;
+	}
 	/// Radio Mode — schedule the next playback event. Loop tracks with
 	/// a silence tail (trim on) get per-cycle byteSample jumps so the
 	/// tail stays silent; everything else uses a single advance timer.
@@ -1396,6 +1422,7 @@ globalThis.bytebeat = new class {
 		// persisted), this will kick off the render loop immediately.
 		visualizer.attachAudio(this.audioCtx, this.audioWorkletNode);
 		vibingCat.attachAudio(this.audioCtx, this.audioWorkletNode);
+		vibingCat.setGridProvider(() => this._catGridProvider());
 		// Recorder for recording audio files
 		const mediaDest = this.audioCtx.createMediaStreamDestination();
 		const audioRecorder = this.audioRecorder = new MediaRecorder(mediaDest.stream);
