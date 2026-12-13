@@ -37,6 +37,11 @@ const FLUX_THRESHOLD_OFFSET = 0.005;
 // the band carries no program content (8 kHz renders) — skip confirmation.
 const HIGH_FLUX_PEAK_MIN = 1e-4;
 
+// Phase oscillator
+const OSC_AGREEMENT = 0.2;        // max phase error for an onset to "agree"
+const OSC_PREDICTIVE_MIN = 0.3;   // min confidence × predictive to fire unsupported
+const OSC_PREDICTIVE_HORIZON = 4; // cycles of onset support predictive fire
+
 // Style inference window
 const STYLE_WINDOW_SEC = 4;
 
@@ -106,7 +111,18 @@ export class PulseDetector {
 		// Onset state
 		this._lastOnsetTime = -1e9;
 		this._lastBassOnsetTime = -1e9;
-		this.beatInterval = 0;   // seconds; tempo engine owns this from Task 3
+		this.beatInterval = 0;   // seconds; tempo engine owns this
+
+		// Phase oscillator state
+		this._oscActive = false;
+		this._oscPhase = 0;
+		this._oscPeriod = 0;
+		this._onsetSinceCrossing = false;
+		this._lastOnsetPhaseErr = 0;
+
+		// Downbeat state
+		this._downbeatCounter = 0;
+		this._recentBeatEnergies = [];
 
 		// Style tallies (4 s window)
 		this._styleWindowStart = 0;
@@ -172,6 +188,13 @@ export class PulseDetector {
 		this._lastOnsetTime = -1e9;
 		this._lastBassOnsetTime = -1e9;
 		this.beatInterval = 0;
+		this._oscActive = false;
+		this._oscPhase = 0;
+		this._oscPeriod = 0;
+		this._onsetSinceCrossing = false;
+		this._lastOnsetPhaseErr = 0;
+		this._downbeatCounter = 0;
+		this._recentBeatEnergies = [];
 		this._styleWindowStart = 0;
 		this._beatsInWindow = 0;
 		this._bassLedBeats = 0;
@@ -224,6 +247,7 @@ export class PulseDetector {
 
 		this._updateOnsets(now);
 		this._updateTempo(now, dt);
+		this._updateOscillator(now, dt);
 
 		const beatBoost = this.isBeat ? 0.4 : 0;
 		this.vibeIntensity = Math.min(1.0,
@@ -292,8 +316,10 @@ export class PulseDetector {
 		const midOnset = midFlux > midThreshold && midFlux > this.minFlux;
 
 		// Mid gate scales with the beat interval — hi-hat/snare-driven
-		// tracks without a strong kick can still contribute.
-		const midGate = Math.max(0.6 * this.beatInterval, 0.15) * 4;
+		// tracks without a strong kick can still contribute. The 0.5 s
+		// fallback (2 s min gate) keeps offbeat hats from double-locking
+		// the tempo while kicks are present at the beat rate.
+		const midGate = Math.max(0.6 * this.beatInterval, 0.5) * 4;
 		const midAllowed = (now - this._lastBassOnsetTime) > midGate;
 
 		const candidate = bassOnset || (midOnset && midAllowed);
@@ -301,8 +327,6 @@ export class PulseDetector {
 		const onCooldown = (now - this._lastOnsetTime) < adaptiveCooldown;
 
 		if(candidate && !onCooldown) {
-			this.isBeat = true;
-			this.lastBeatTime = now;
 			this._lastOnsetTime = now;
 			if(bassOnset) this._lastBassOnsetTime = now;
 			this._beatTimestamps.push(now);
@@ -313,8 +337,84 @@ export class PulseDetector {
 				this._recentIntervals.push(iv);
 				if(this._recentIntervals.length > MAX_RECENT_INTERVALS) this._recentIntervals.shift();
 			}
+			if(this._oscActive) {
+				// Phase error: how far the onset is from the predicted beat.
+				let err = this._oscPhase;
+				if(err > 0.5) err -= 1;
+				this._lastOnsetPhaseErr = err;
+				// Correction: fast capture when far from lock, confidence-
+				// scaled nudge near lock, clamped to ±0.25 period.
+				const gain = 0.3 * this.beatPredictionConfidence;
+				const corr = Math.abs(err) > 0.25
+					? err * 0.5
+					: Math.max(-0.25, Math.min(0.25, err * gain));
+				this._oscPhase -= corr;
+				if(this._oscPhase < 0) this._oscPhase += 1;
+			}
+			this._onsetSinceCrossing = true;
 			this._tallyStyle(now, bassOnset, midOnset, highFlux > highThreshold);
 		}
+	}
+
+	// The oscillator fires isBeat on flywheel crossings — onsets only
+	// correct phase. This replaces the old predictive-fire overdue path:
+	// no double-firing, drift-free between onsets, and beatPhase for free.
+	_updateOscillator(now, dt) {
+		if(this.beatInterval <= 0) {
+			this.beatPhase = 0;
+			this.timeToNextBeat = 0;
+			return;
+		}
+		if(!this._oscActive) {
+			this._oscActive = true;
+			this._oscPhase = 0;
+		}
+		this._oscPeriod = this.beatInterval;
+		this._oscPhase += dt / this._oscPeriod;
+		if(this._oscPhase >= 1) {
+			this._oscPhase -= 1;
+			this._fireOnCrossing(now);
+			this._onsetSinceCrossing = false;
+		}
+		this.beatPhase = this._oscPhase;
+		this.timeToNextBeat = (1 - this._oscPhase) * this._oscPeriod;
+	}
+
+	_fireOnCrossing(now) {
+		const period = this._oscPeriod;
+		// An onset this cycle that agrees with the flywheel supports firing.
+		const onsetSupport = this._onsetSinceCrossing
+			&& Math.abs(this._lastOnsetPhaseErr) <= OSC_AGREEMENT;
+		// Predictive fire: high confidence, user allows it, and no recent
+		// onset contradicts the flywheel. Requires onset energy within the
+		// last few cycles — the cat must not dance to silence.
+		const recentOnset = (now - this._lastOnsetTime) < OSC_PREDICTIVE_HORIZON * period;
+		const contradicted = recentOnset
+			&& Math.abs(this._lastOnsetPhaseErr) > OSC_AGREEMENT;
+		const predictiveFire = this.predictive > 0
+			&& this.beatPredictionConfidence * this.predictive > OSC_PREDICTIVE_MIN
+			&& recentOnset && !contradicted;
+		if(onsetSupport || predictiveFire) {
+			this.isBeat = true;
+			this.lastBeatTime = now;
+			this._updateDownbeat();
+		}
+	}
+
+	_updateDownbeat() {
+		this._recentBeatEnergies.push(this._bassFlux);
+		if(this._recentBeatEnergies.length > 16) this._recentBeatEnergies.shift();
+		if(this._recentBeatEnergies.length >= 4) {
+			let sum = 0;
+			for(const e of this._recentBeatEnergies) sum += e;
+			const avg = sum / this._recentBeatEnergies.length;
+			if(this._bassFlux > avg * 1.5 && this._downbeatCounter !== 0) {
+				this._downbeatCounter = 0;
+			}
+		}
+		this.beatInBar = this._downbeatCounter;
+		this.isDownbeat = this.beatInBar === 0;
+		this._downbeatCounter = (this._downbeatCounter + 1) % 4;
 	}
 
 	// Tempo: interval-median bootstrap for the first ~2 s, then the

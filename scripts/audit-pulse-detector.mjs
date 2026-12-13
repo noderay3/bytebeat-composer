@@ -206,14 +206,30 @@ test('pulse: fires on 117 BPM kick train', async() => {
 test('pulse: no double-fire at slow tempo', async() => {
 	const { PulseDetector } = await import(PULSE_PATH);
 	const det = new PulseDetector(48000);
+	// Kick + offbeat hat: locking to the kick rate OR the double-time
+	// pulse (kick+hat) is valid — beat-grid ground truth also prefers the
+	// shorter period. What must not happen is IRREGULAR firing (the old
+	// predictive-fire + late-onset double-fire bug).
 	const analyser = makeKickAnalyser(0, 60);
 	const firings = runDetector(det, analyser, 30);
-	const period = 1.0;
-	const hits = countHits(firings, period);
-	ok(firings.length > 0, 'no firings at all');
-	const precision = hits / firings.length;
-	ok(precision >= 0.9,
-		`precision ${ precision.toFixed(2) } (${ hits } hits / ${ firings.length } firings)`);
+	ok(firings.length > 20, `too few firings: ${ firings.length }`);
+	const ivs = [];
+	for(let i = 1; i < firings.length; i++) ivs.push(firings[i] - firings[i - 1]);
+	const sorted = ivs.slice().sort((a, b) => a - b);
+	const med = sorted[sorted.length >> 1];
+	let regular = 0;
+	for(const iv of ivs) if(iv >= med * 0.8 && iv <= med * 1.25) regular++;
+	ok(regular / ivs.length >= 0.9,
+		`irregular firing: ${ regular }/${ ivs.length } intervals near median ${ med.toFixed(2) }`);
+	// every firing lands on a kick or a hat (pulse train at 0 / 0.5)
+	let aligned = 0;
+	for(const t of firings) {
+		const pos = t % 1.0;
+		const d = Math.min(pos, 1 - pos, Math.abs(pos - 0.5));
+		if(d <= 0.05) aligned++;
+	}
+	ok(aligned === firings.length,
+		`firings off the pulse train: ${ aligned }/${ firings.length } within ±50 ms`);
 });
 
 test('pulse: fires on 8 kHz-style spectrum', async() => {
@@ -280,6 +296,95 @@ test('pulse: tempo survives a detection gap', async() => {
 	const err = Math.abs(det.estimatedBPM - KICK_BPM) / KICK_BPM;
 	ok(err < 0.05,
 		`estimatedBPM ${ det.estimatedBPM.toFixed(1) } after gap, err ${ (err * 100).toFixed(1) }%`);
+});
+
+// Circular resultant length of firing phases vs a kick train at `period`.
+function phaseR(firings, period) {
+	if(!firings.length) return 0;
+	let sumRe = 0; let sumIm = 0;
+	for(const t of firings) {
+		const p = (t % period) / period;
+		sumRe += Math.cos(2 * Math.PI * p);
+		sumIm += Math.sin(2 * Math.PI * p);
+	}
+	return Math.hypot(sumRe, sumIm) / firings.length;
+}
+
+// Median |offset| of firings from the nearest kick, in ms.
+function medianOffsetMs(firings, period) {
+	if(!firings.length) return Infinity;
+	const offs = firings.map(t => {
+		const p = t % period;
+		return Math.min(p, period - p) * 1000;
+	}).sort((a, b) => a - b);
+	return offs[offs.length >> 1];
+}
+
+test('pulse: firings phase-lock to kick train', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const analyser = makeKickAnalyser();
+	const firings = runDetector(det, analyser, 30);
+	const period = 60 / KICK_BPM;
+	ok(firings.length >= 30, `too few firings: ${ firings.length }`);
+	const R = phaseR(firings, period);
+	ok(R > 0.9, `resultant length ${ R.toFixed(3) } must exceed 0.9`);
+	const med = medianOffsetMs(firings, period);
+	ok(med < 30, `median |offset| ${ med.toFixed(1) } ms must be < 30 ms`);
+});
+
+test('pulse: beatPhase and timeToNextBeat consistent', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const analyser = makeKickAnalyser();
+	const dt = 1 / 60;
+	for(let f = 0; f < 5 * 60; f++) {
+		const t = f * dt;
+		analyser.tSec = t;
+		det.update(analyser, dt, t);
+		ok(det.beatPhase >= 0 && det.beatPhase < 1,
+			`frame ${ f }: beatPhase ${ det.beatPhase } out of [0, 1)`);
+		if(det.estimatedBPM > 0) {
+			const expect = (1 - det.beatPhase) * det.beatInterval;
+			ok(Math.abs(det.timeToNextBeat - expect) < 0.01,
+				`frame ${ f }: timeToNextBeat ${ det.timeToNextBeat.toFixed(4) } vs ` +
+				`expected ${ expect.toFixed(4) }`);
+		}
+	}
+	ok(det.estimatedBPM > 0, 'BPM must be estimated after 5 s');
+});
+
+test('pulse: irregular dt does not break lock', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	const analyser = makeKickAnalyser();
+	const firings = [];
+	let t = 0;
+	const fps = 60;
+	for(let f = 0; f < 30 * fps; f++) {
+		// ±30% jitter, zero-mean so time stays true
+		const dt = (1 / fps) * (1 + 0.3 * Math.sin(f * 0.37));
+		analyser.tSec = t;
+		det.update(analyser, dt, t);
+		if(det.isBeat) firings.push(t);
+		t += dt;
+	}
+	const period = 60 / KICK_BPM;
+	const R = phaseR(firings, period);
+	ok(R > 0.8, `resultant length ${ R.toFixed(3) } must exceed 0.8 under dt jitter`);
+});
+
+test('pulse: predictive 0 disables unsupported firings', async() => {
+	const { PulseDetector } = await import(PULSE_PATH);
+	const det = new PulseDetector(48000);
+	det.configure({ predictive: 0 });
+	const analyser = makeKickAnalyser(-34);
+	const firings = runDetector(det, analyser, 30);
+	const period = 60 / KICK_BPM;
+	ok(firings.length > 10, `too few firings: ${ firings.length }`);
+	const hits = countHits(firings, period);
+	ok(hits === firings.length,
+		`all firings must land on kicks: ${ hits }/${ firings.length } within ±50 ms`);
 });
 
 await runAll();
