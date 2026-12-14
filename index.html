@@ -51,7 +51,7 @@
 					<dt><span class="coderadio-help-icon">👁</span></dt><dd>Toggle the Butterchurn (Milkdrop) visualizer</dd>
 					<dt><span class="coderadio-help-icon">🎲</span></dt><dd>Next random visualizer preset (or hit <kbd>Space</kbd> when not typing)</dd>
 					<dt><span class="coderadio-help-icon">🔁</span></dt><dd>Auto-cycle visualizer presets — hard cuts on bass kicks, ~18s max</dd>
-					<dt><span class="coderadio-help-icon">🐱</span></dt><dd>Vibing cat. <strong>Long-press</strong> cycles 6 detector × dance-engine combos</dd>
+					<dt><span class="coderadio-help-icon">🐱</span></dt><dd>Vibing cat. Click toggles; <strong>long-press</strong> switches the beat detector (pulse ↔ bytebeat). Dance engine is in Settings</dd>
 					<dt><span class="coderadio-help-icon">👍 👎 ⭐</span></dt><dd>Rate the currently-playing track</dd>
 					<dt><span class="coderadio-help-icon">ref</span></dt><dd>Open the bytebeat reference panel (left side)</dd>
 					<dt><span class="coderadio-help-icon">⚙️</span></dt><dd>Settings — playback &amp; usability preferences (incl. One Touch Next)</dd>
@@ -276,22 +276,30 @@
 				<div class="coderadio-setting">
 					<div class="coderadio-setting-text">
 						<p class="coderadio-setting-title">Cat: Pulse detector</p>
-						<p class="coderadio-setting-desc">Tuning for the Pulse beat detector (🐱 long-press → "Pulse · …" combos). Sensitivity raises/lowers the onset threshold; Predictive lets the cat keep bobbing through quiet stretches.</p>
+						<p class="coderadio-setting-desc">Tuning for the Pulse beat detector (🐱 long-press switches pulse ↔ bytebeat). Sensitivity raises/lowers the onset threshold; Predictive lets the cat keep bobbing through quiet stretches.</p>
 					</div>
 				</div>
 				<div class="coderadio-num-row">
-					<label for="setting-pulse-sensitivity">Sensitivity</label>
-					<input type="range" id="setting-pulse-sensitivity" min="0.5" max="2" step="0.05" value="1">
+					<label for="setting-cat-engine">Dance engine</label>
+					<select id="setting-cat-engine" class="coderadio-midi-select" title="Dance engine for the vibing cat — Classic is the smoothest">
+						<option value="v1">Classic v1</option>
+						<option value="v2">Groove v2</option>
+						<option value="v3">Expressive v3</option>
+					</select>
+				</div>
+				<div class="coderadio-num-row">
+					<label for="setting-pulse-sensitivity" title="Onset threshold multiplier — higher = fewer, stronger beats">Sensitivity</label>
+					<input type="range" id="setting-pulse-sensitivity" min="0.5" max="2" step="0.05" value="1" title="Onset threshold multiplier — higher = fewer, stronger beats">
 					<span id="setting-pulse-sensitivity-val" class="coderadio-num-unit">1.0</span>
 				</div>
 				<div class="coderadio-num-row">
-					<label for="setting-pulse-predictive">Predictive</label>
-					<input type="range" id="setting-pulse-predictive" min="0" max="1" step="0.05" value="1">
+					<label for="setting-pulse-predictive" title="Keep bobbing through quiet stretches">Predictive</label>
+					<input type="range" id="setting-pulse-predictive" min="0" max="1" step="0.05" value="1" title="Keep bobbing through quiet stretches">
 					<span id="setting-pulse-predictive-val" class="coderadio-num-unit">1.0</span>
 				</div>
 				<div class="coderadio-num-row">
-					<label for="setting-pulse-subdivision">Subdivision</label>
-					<select id="setting-pulse-subdivision" class="coderadio-midi-select">
+					<label for="setting-pulse-subdivision" title="Tempo octave preference">Subdivision</label>
+					<select id="setting-pulse-subdivision" class="coderadio-midi-select" title="Tempo octave preference">
 						<option value="auto">Auto</option>
 						<option value="half">Half</option>
 						<option value="double">Double</option>
@@ -299,12 +307,12 @@
 					</select>
 				</div>
 				<div class="coderadio-num-row">
-					<label for="setting-pulse-minbpm">Min BPM</label>
-					<input type="number" id="setting-pulse-minbpm" min="20" max="120" step="1" value="40">
+					<label for="setting-pulse-minbpm" title="Tempo search range (lower bound)">Min BPM</label>
+					<input type="number" id="setting-pulse-minbpm" min="20" max="120" step="1" value="40" title="Tempo search range (lower bound)">
 				</div>
 				<div class="coderadio-num-row">
-					<label for="setting-pulse-maxbpm">Max BPM</label>
-					<input type="number" id="setting-pulse-maxbpm" min="60" max="300" step="1" value="220">
+					<label for="setting-pulse-maxbpm" title="Tempo search range (upper bound)">Max BPM</label>
+					<input type="number" id="setting-pulse-maxbpm" min="60" max="300" step="1" value="220" title="Tempo search range (upper bound)">
 				</div>
 			</div>
 	</div>
@@ -415,7 +423,7 @@
 					<button id="control-viz-next" class="control-button" title="Next visualizer preset (Space)">🎲</button>
 					<button id="control-viz-auto" class="control-button" title="Auto-cycle presets — hard-cuts on bass kicks, max ~18s between swaps">🔁</button>
 					<button id="control-piano" class="control-button" title="On-screen piano keyboard">🎹</button>
-					<button id="control-cat" class="control-button" title="Vibing cat (long-press to cycle detector × engine combos)">🐱</button>
+					<button id="control-cat" class="control-button" title="Vibing cat — click to toggle; long-press to switch beat detector (pulse ↔ bytebeat)">🐱</button>
 					<button id="control-settings" class="control-button" title="Settings">⚙️</button>
 					<button id="control-help" class="control-button" title="What is this? / button reference">❓</button>
 				</div>

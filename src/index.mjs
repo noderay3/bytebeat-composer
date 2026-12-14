@@ -1065,6 +1065,13 @@ globalThis.bytebeat = new class {
 			};
 			bindPulseBpm('setting-pulse-minbpm', 'minBPM');
 			bindPulseBpm('setting-pulse-maxbpm', 'maxBPM');
+			// Dance engine — persist via the cat, live-apply.
+			const engSel = document.getElementById('setting-cat-engine');
+			if(engSel) {
+				engSel.addEventListener('change', () => {
+					vibingCat.setEngine(engSel.value);
+				});
+			}
 		}
 		_syncSettingsModal() {
 			const otn = document.getElementById('setting-one-touch-next');
@@ -1134,7 +1141,10 @@ globalThis.bytebeat = new class {
 		if(minBpm) minBpm.value = pulseVal('minBPM', 40);
 		const maxBpm = document.getElementById('setting-pulse-maxbpm');
 		if(maxBpm) maxBpm.value = pulseVal('maxBPM', 220);
-		}
+		// Dance engine — from the cat (it owns the storage key).
+		const engSel = document.getElementById('setting-cat-engine');
+		if(engSel) engSel.value = vibingCat.getEngine();
+	}
 		_toggleSettingsModal(show) {
 			const modal = document.getElementById('coderadio-settings-modal');
 			if(!modal) return;
