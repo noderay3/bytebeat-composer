@@ -25,8 +25,8 @@ import { DanceEngineV3 } from './dance/engine-v3.mjs';
 import { SPRITE_URL, drawSpriteFrame } from './dance/sprite.mjs';
 
 const STORAGE_ENABLED = 'coderadio.cat.enabled';
-// Bumped to .v3 to land existing users on the new Bytebeat default combo.
-const STORAGE_COMBO   = 'coderadio.cat.combo.v3';
+// Bumped to .v4 to land existing users on the Pulse · Classic default combo.
+const STORAGE_COMBO   = 'coderadio.cat.combo.v4';
 const STORAGE_PULSE   = 'coderadio.cat.pulse.';
 const LONG_PRESS_MS   = 550;
 const TOAST_DURATION  = 1900;
@@ -70,7 +70,7 @@ export class VibingCat {
 		this.button = null;
 		this.toast = null;
 		this.enabled = false;
-		this.comboIdx = 0;
+		this.comboIdx = COMBOS.length - 1; // Pulse · Classic v1
 
 		this.audioContext = null;
 		this.audioNode = null;
@@ -122,6 +122,9 @@ export class VibingCat {
 			if(Number.isFinite(stored) && stored >= 0 && stored < COMBOS.length) {
 				this.comboIdx = stored;
 			}
+			// retired key generations
+			localStorage.removeItem('coderadio.cat.combo.v2');
+			localStorage.removeItem('coderadio.cat.combo.v3');
 		} catch(_) {}
 		this._wireLongPress();
 		this._sync();
