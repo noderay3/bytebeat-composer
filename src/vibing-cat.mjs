@@ -25,8 +25,8 @@ import { DanceEngineV3 } from './dance/engine-v3.mjs';
 import { SPRITE_URL, drawSpriteFrame } from './dance/sprite.mjs';
 
 const STORAGE_ENABLED = 'coderadio.cat.enabled';
-// Bumped to .v4 to land existing users on the Pulse · Classic default combo.
-const STORAGE_COMBO   = 'coderadio.cat.combo.v4';
+const STORAGE_DET     = 'coderadio.cat.det';
+const STORAGE_ENGINE  = 'coderadio.cat.engine';
 const STORAGE_PULSE   = 'coderadio.cat.pulse.';
 const LONG_PRESS_MS   = 550;
 const TOAST_DURATION  = 1900;
@@ -44,24 +44,13 @@ const PULSE_PARAMS = [
 	{ key: 'predictive', type: 'float', def: 1.0 }
 ];
 
-// Detector + engine combinations, in cycle order. Long-press advances
-// the index; click toggles on/off without affecting combo position.
-// Bytebeat combos phase-lock to the track's beat grid (perfect sync);
-// legacy detectors infer tempo from spectra and remain as fallback.
-const COMBOS = [
-	{ name: 'Bytebeat · Expressive v3', det: 'bytebeat', eng: 'v3' },
-	{ name: 'Bytebeat · Groove v2', det: 'bytebeat', eng: 'v2' },
-	{ name: 'Bytebeat · Classic v1', det: 'bytebeat', eng: 'v1' },
-	{ name: 'Hybrid · Expressive v3', det: 'hybrid',   eng: 'v3' },
-	{ name: 'Hybrid · Groove v2',     det: 'hybrid',   eng: 'v2' },
-	{ name: 'Hybrid · Classic v1',    det: 'hybrid',   eng: 'v1' },
-	{ name: 'Spectral · Expressive v3', det: 'spectral', eng: 'v3' },
-	{ name: 'Spectral · Groove v2',   det: 'spectral', eng: 'v2' },
-	{ name: 'Spectral · Classic v1',  det: 'spectral', eng: 'v1' },
-	{ name: 'Pulse · Expressive v3', det: 'pulse', eng: 'v3' },
-	{ name: 'Pulse · Groove v2', det: 'pulse', eng: 'v2' },
-	{ name: 'Pulse · Classic v1', det: 'pulse', eng: 'v1' }
-];
+// Long-press toggles between the two detectors worth a gesture: pulse
+// (general spectral detector) and bytebeat (sample-clock phase-lock to
+// the track's grid). Hybrid/spectral remain in the code — hybrid is the
+// bytebeat detector's internal fallback, spectral stays in cat-lab.
+const DETECTORS = ['pulse', 'bytebeat'];
+const DETECTOR_LABEL = { pulse: 'Pulse detector', bytebeat: 'Bytebeat detector' };
+const ENGINES = ['v1', 'v2', 'v3'];
 
 export class VibingCat {
 	constructor() {
@@ -70,7 +59,8 @@ export class VibingCat {
 		this.button = null;
 		this.toast = null;
 		this.enabled = false;
-		this.comboIdx = COMBOS.length - 1; // Pulse · Classic v1
+		this.det = 'pulse';
+		this.engine = 'v1';
 
 		this.audioContext = null;
 		this.audioNode = null;
@@ -118,13 +108,14 @@ export class VibingCat {
 		this.ctx = this.canvas.getContext('2d');
 		try {
 			this.enabled = localStorage.getItem(STORAGE_ENABLED) === '1';
-			const stored = parseInt(localStorage.getItem(STORAGE_COMBO) || '0', 10);
-			if(Number.isFinite(stored) && stored >= 0 && stored < COMBOS.length) {
-				this.comboIdx = stored;
-			}
-			// retired key generations
+			const storedDet = localStorage.getItem(STORAGE_DET);
+			if(DETECTORS.includes(storedDet)) this.det = storedDet;
+			const storedEng = localStorage.getItem(STORAGE_ENGINE);
+			if(ENGINES.includes(storedEng)) this.engine = storedEng;
+			// retired key generations (combo cycle, pre-toggle era)
 			localStorage.removeItem('coderadio.cat.combo.v2');
 			localStorage.removeItem('coderadio.cat.combo.v3');
+			localStorage.removeItem('coderadio.cat.combo.v4');
 		} catch(_) {}
 		this._wireLongPress();
 		this._sync();
@@ -166,13 +157,25 @@ export class VibingCat {
 		else this._deactivate();
 	}
 
-	cycleCombo() {
-		this.comboIdx = (this.comboIdx + 1) % COMBOS.length;
-		try { localStorage.setItem(STORAGE_COMBO, String(this.comboIdx)); }
+	toggleDetector() {
+		this.det = this.det === 'pulse' ? 'bytebeat' : 'pulse';
+		try { localStorage.setItem(STORAGE_DET, this.det); }
 		catch(_) {}
-		const combo = COMBOS[this.comboIdx];
-		console.log('[cat] combo →', combo.name);
-		this._showToast(combo.name);
+		console.log('[cat] detector →', this.det);
+		this._showToast(DETECTOR_LABEL[this.det]);
+	}
+
+	/// Dance engine selection (settings UI). v1 Classic / v2 Groove / v3 Expressive.
+	setEngine(v) {
+		if(!ENGINES.includes(v)) return;
+		this.engine = v;
+		try { localStorage.setItem(STORAGE_ENGINE, v); }
+		catch(_) {}
+		console.log('[cat] engine →', v);
+	}
+
+	getEngine() {
+		return this.engine;
 	}
 
 	// --- internals ----------------------------------------------------
@@ -252,15 +255,12 @@ export class VibingCat {
 	}
 
 	_currentDetector() {
-		const { det } = COMBOS[this.comboIdx];
-		return det === 'hybrid' ? this._hybridDet
-			: det === 'pulse' ? this._pulseDet
-			: det === 'bytebeat' ? this._byteDet : this._spectralDet;
+		return this.det === 'pulse' ? this._pulseDet : this._byteDet;
 	}
 
 	_currentEngine() {
-		const e = COMBOS[this.comboIdx].eng;
-		return e === 'v3' ? this._engV3 : e === 'v2' ? this._engV2 : this._engV1;
+		return this.engine === 'v3' ? this._engV3
+			: this.engine === 'v2' ? this._engV2 : this._engV1;
 	}
 
 	_loop() {
@@ -279,7 +279,14 @@ export class VibingCat {
 		if(this._analyser && this._spectralDet) {
 			const det = this._currentDetector();
 			const eng = this._currentEngine();
-			det.update(this._analyser, dt, now);
+			// Pulse always runs: it feeds the bytebeat detector's tempo
+			// hint (octave match) even when bytebeat is the active det.
+			this._pulseDet.update(this._analyser, dt, now);
+			if(det !== this._pulseDet) det.update(this._analyser, dt, now);
+			if(det === this._byteDet && this._pulseDet.beatPredictionConfidence >= 0.5
+					&& this._pulseDet.estimatedBPM > 0) {
+				this._byteDet.setTempoHint(this._pulseDet.estimatedBPM, now);
+			}
 			eng.tick(dt, det, now);
 			this._drawFrame(eng.displayedFrame | 0, eng.currentScale || 1);
 		} else if(this._spriteReady) {
@@ -302,7 +309,7 @@ export class VibingCat {
 			clearTimeout(this._pressTimer);
 			this._longPressFired = false;
 			this._pressTimer = setTimeout(() => {
-				this.cycleCombo();
+				this.toggleDetector();
 				this._longPressFired = true;
 			}, LONG_PRESS_MS);
 		};
