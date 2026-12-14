@@ -25,6 +25,32 @@ const CONFIDENCE_FLOOR = 0.15;
 const PEAK_DECAY = 0.995;    // running-peak decay, matches hybrid-detector
 const SMOOTH_ALPHA = 0.3;    // energy smoothing lerp factor
 
+// Dance-tempo octave correction. Stored grids often lock to the loop
+// period (2 musical beats → half tempo), so the reported dance tempo is
+// scaled to the grid octave best matching an external tempo hint (the
+// pulse detector, when locked). Without a fresh hint: grids below
+// TEMPO_FALLBACK_MAX_BPM are treated as half-tempo and doubled.
+const TEMPO_FALLBACK_MAX_BPM = 100;
+const HINT_TTL = 2.0;        // s — a hint older than this is ignored
+const HYSTERESIS = 0.9;      // switch octave only if ≥10% closer
+
+/// Pick the grid octave (½, 1, 2) for the dance tempo. hintBPM may be
+/// null; prevScale is the current scale (hysteresis anchor).
+export function pickTempoScale(gridBPM, hintBPM, prevScale) {
+	if(Number.isFinite(hintBPM) && hintBPM > 0 && gridBPM > 0) {
+		const dist = k => Math.abs(k * gridBPM - hintBPM);
+		let best = 0.5;
+		for(const k of [1, 2]) if(dist(k) < dist(best)) best = k;
+		if(Number.isFinite(prevScale) && prevScale !== best
+				&& dist(best) > HYSTERESIS * dist(prevScale)) {
+			return prevScale;
+		}
+		return best;
+	}
+	// no hint — threshold rule
+	return gridBPM < TEMPO_FALLBACK_MAX_BPM ? 2 : 1;
+}
+
 export class BytebeatDetector {
 	constructor(sampleRate, { getSampleCount, getGrid, fallback }) {
 		this.sampleRate = sampleRate;
@@ -34,6 +60,8 @@ export class BytebeatDetector {
 
 		this.isBeat = false;
 		this.estimatedBPM = 0;
+		this._tempoHint = null;   // { bpm, at } from setTempoHint()
+		this._tempoScale = 1;
 		this.bassEnergy = 0;
 		this.midEnergy = 0;
 		this.trebEnergy = 0;
@@ -50,6 +78,12 @@ export class BytebeatDetector {
 		this._runningPeakBass = 0.001;
 		this._runningPeakMid = 0.001;
 		this._runningPeakTreb = 0.001;
+	}
+
+	/// External tempo hint (the pulse detector's estimate when locked).
+	/// now = same clock update() receives (performance.now()/1000).
+	setTempoHint(bpm, now) {
+		if(Number.isFinite(bpm) && bpm > 0) this._tempoHint = { bpm, at: now };
 	}
 
 	update(analyser, dt, now) {
@@ -80,9 +114,14 @@ export class BytebeatDetector {
 			return;
 		}
 
-		this.estimatedBPM = grid.bpm;
+		// Dance tempo: octave-correct the grid BPM (see pickTempoScale).
+		// Phase-locking below is untouched — only the reported tempo scales.
+		const hint = this._tempoHint && (now - this._tempoHint.at) <= HINT_TTL
+			? this._tempoHint.bpm : null;
+		const gridBpm = Number.isFinite(grid.bpm) ? grid.bpm : 0;
+		this._tempoScale = pickTempoScale(gridBpm, hint, this._tempoScale);
+		this.estimatedBPM = gridBpm > 0 ? this._tempoScale * gridBpm : 0;
 		this.beatPredictionConfidence = grid.confidence;
-
 		// Beat crossing: at most one firing per update, never a catch-up
 		// burst after a stall (rAF resume, tab background).
 		this.isBeat = false;
