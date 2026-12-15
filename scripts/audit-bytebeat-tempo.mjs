@@ -68,6 +68,23 @@ test('pickTempoScale: hysteresis releases at ≥10% closer', () => {
 	ok(pickTempoScale(100, 160, 1) === 2, `got ${ pickTempoScale(100, 160, 1) }`);
 });
 
+test('pickTempoScale: triplet loop — hint at 3× grid picks ×3', () => {
+	// 347 BEATSTEP INC.: grid 53.8, true beat 161.4 = 3 × grid
+	ok(pickTempoScale(53.8, 161.4, 1) === 3, `got ${ pickTempoScale(53.8, 161.4, 1) }`);
+});
+
+test('pickTempoScale: ×3 wins over ×2 when hint is closer to 3×', () => {
+	ok(pickTempoScale(53.8, 161.4, 2) === 3, `got ${ pickTempoScale(53.8, 161.4, 2) }`);
+});
+
+test('pickTempoScale: ×3 does not hijack a plain double', () => {
+	ok(pickTempoScale(120, 240, 1) === 2, `got ${ pickTempoScale(120, 240, 1) }`);
+});
+
+test('pickTempoScale: third-subdivision loop — hint at grid/3 picks ×⅓', () => {
+	ok(pickTempoScale(180, 60, 1) === 1 / 3, `got ${ pickTempoScale(180, 60, 1) }`);
+});
+
 // --- detector-level: hint freshness + trusted-path scaling ---------------
 
 function fakeAnalyser() {

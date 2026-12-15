@@ -25,22 +25,24 @@ const CONFIDENCE_FLOOR = 0.15;
 const PEAK_DECAY = 0.995;    // running-peak decay, matches hybrid-detector
 const SMOOTH_ALPHA = 0.3;    // energy smoothing lerp factor
 
-// Dance-tempo octave correction. Stored grids often lock to the loop
-// period (2 musical beats → half tempo), so the reported dance tempo is
-// scaled to the grid octave best matching an external tempo hint (the
-// pulse detector, when locked). Without a fresh hint: grids below
-// TEMPO_FALLBACK_MAX_BPM are treated as half-tempo and doubled.
+// Dance-tempo octave correction. Stored grids lock to the track's LOOP
+// period, and the loop can contain 1–4 beats (or be a subdivision of
+// one), so the reported dance tempo is scaled by the ratio best matching
+// an external tempo hint (the pulse detector, when locked). Without a
+// fresh hint: grids below TEMPO_FALLBACK_MAX_BPM are treated as
+// half-tempo loops and doubled.
 const TEMPO_FALLBACK_MAX_BPM = 100;
 const HINT_TTL = 2.0;        // s — a hint older than this is ignored
-const HYSTERESIS = 0.9;      // switch octave only if ≥10% closer
+const HYSTERESIS = 0.9;      // switch ratio only if ≥10% closer
+const TEMPO_RATIOS = [1 / 3, 0.5, 1, 2, 3, 4];
 
-/// Pick the grid octave (½, 1, 2) for the dance tempo. hintBPM may be
-/// null; prevScale is the current scale (hysteresis anchor).
+/// Pick the dance-tempo ratio for the grid. hintBPM may be null;
+/// prevScale is the current ratio (hysteresis anchor).
 export function pickTempoScale(gridBPM, hintBPM, prevScale) {
 	if(Number.isFinite(hintBPM) && hintBPM > 0 && gridBPM > 0) {
 		const dist = k => Math.abs(k * gridBPM - hintBPM);
-		let best = 0.5;
-		for(const k of [1, 2]) if(dist(k) < dist(best)) best = k;
+		let best = TEMPO_RATIOS[0];
+		for(const k of TEMPO_RATIOS) if(dist(k) < dist(best)) best = k;
 		if(Number.isFinite(prevScale) && prevScale !== best
 				&& dist(best) > HYSTERESIS * dist(prevScale)) {
 			return prevScale;
