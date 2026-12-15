@@ -393,6 +393,13 @@ class CatLab {
 			this.spectralDet.update(this.analyser, dt, now);
 			this.pulseDet.update(this.analyser, dt, now);
 			this.byteDet.update(this.analyser, dt, now);
+			// Feed the pulse estimate to the bytebeat detector so its
+			// dance tempo octave-matches when pulse is locked.
+			if($('lab-det').value === 'bytebeat'
+					&& this.pulseDet.beatPredictionConfidence >= 0.5
+					&& this.pulseDet.estimatedBPM > 0) {
+				this.byteDet.setTempoHint(this.pulseDet.estimatedBPM, now);
+			}
 			if(this.hybridDet.isBeat) {
 				this.timeline.addMarker('hybrid', this.byteSample, 1);
 			}
