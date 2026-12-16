@@ -51,7 +51,7 @@
 					<dt><span class="coderadio-help-icon">👁</span></dt><dd>Toggle the Butterchurn (Milkdrop) visualizer</dd>
 					<dt><span class="coderadio-help-icon">🎲</span></dt><dd>Next random visualizer preset (or hit <kbd>Space</kbd> when not typing)</dd>
 					<dt><span class="coderadio-help-icon">🔁</span></dt><dd>Auto-cycle visualizer presets — hard cuts on bass kicks, ~18s max</dd>
-					<dt><span class="coderadio-help-icon">🐱</span></dt><dd>Vibing cat. Click toggles; <strong>long-press</strong> switches the beat detector (pulse ↔ bytebeat). Dance engine is in Settings</dd>
+					<dt><span class="coderadio-help-icon">🐱</span></dt><dd>Vibing cat. Click toggles; <strong>long-press</strong> switches the beat detector (pulse ↔ grid). Dance engine is in Settings</dd>
 					<dt><span class="coderadio-help-icon">👍 👎 ⭐</span></dt><dd>Rate the currently-playing track</dd>
 					<dt><span class="coderadio-help-icon">ref</span></dt><dd>Open the bytebeat reference panel (left side)</dd>
 					<dt><span class="coderadio-help-icon">⚙️</span></dt><dd>Settings — playback &amp; usability preferences (incl. One Touch Next)</dd>
@@ -276,7 +276,7 @@
 				<div class="coderadio-setting">
 					<div class="coderadio-setting-text">
 						<p class="coderadio-setting-title">Cat: Pulse detector</p>
-						<p class="coderadio-setting-desc">Tuning for the Pulse beat detector (🐱 long-press switches pulse ↔ bytebeat). Sensitivity raises/lowers the onset threshold; Predictive lets the cat keep bobbing through quiet stretches.</p>
+						<p class="coderadio-setting-desc">Beat detectors for the cat (🐱 long-press switches pulse ↔ grid). <strong>Pulse</strong> hears the beat as the music comes in; <strong>Grid</strong> dances to a pre-computed beat map of the track — sample-exact, never drifts. Sensitivity raises/lowers the pulse onset threshold; Predictive lets the cat keep bobbing through quiet stretches.</p>
 					</div>
 				</div>
 				<div class="coderadio-num-row">
@@ -423,7 +423,7 @@
 					<button id="control-viz-next" class="control-button" title="Next visualizer preset (Space)">🎲</button>
 					<button id="control-viz-auto" class="control-button" title="Auto-cycle presets — hard-cuts on bass kicks, max ~18s between swaps">🔁</button>
 					<button id="control-piano" class="control-button" title="On-screen piano keyboard">🎹</button>
-					<button id="control-cat" class="control-button" title="Vibing cat — click to toggle; long-press to switch beat detector (pulse ↔ bytebeat)">🐱</button>
+					<button id="control-cat" class="control-button" title="Vibing cat — click to toggle; long-press to switch beat detector (pulse ↔ grid)">🐱</button>
 					<button id="control-settings" class="control-button" title="Settings">⚙️</button>
 					<button id="control-help" class="control-button" title="What is this? / button reference">❓</button>
 				</div>

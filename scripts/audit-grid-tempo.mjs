@@ -1,20 +1,20 @@
 #!/usr/bin/env node
-// Audit the BytebeatDetector's octave-scaled reported tempo: the dance
+// Audit the GridDetector's octave-scaled reported tempo: the dance
 // tempo (estimatedBPM) must land on the grid octave closest to the pulse
 // detector's hint when one is fresh, and fall back to the threshold rule
 // (grid < 100 BPM → ×2) when it is not. Grid phase-locking itself is
 // untouched.
 //
-// Usage: node scripts/audit-bytebeat-tempo.mjs
+// Usage: node scripts/audit-grid-tempo.mjs
 // Exit 0 on all-pass, 1 if any assertion fails.
 
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const DETECTOR_PATH = resolve(__dirname, '../src/dance/bytebeat-detector.mjs');
+const DETECTOR_PATH = resolve(__dirname, '../src/dance/grid-detector.mjs');
 
-const { BytebeatDetector, pickTempoScale } = await import(DETECTOR_PATH);
+const { GridDetector, pickTempoScale } = await import(DETECTOR_PATH);
 
 let pass = 0; let fail = 0;
 const failures = [];
@@ -97,7 +97,7 @@ function fakeAnalyser() {
 
 function makeDetector(gridBpm, confidence = 0.9) {
 	const fallback = { estimatedBPM: 99, isBeat: false, update() {} };
-	return new BytebeatDetector(48000, {
+	return new GridDetector(48000, {
 		getSampleCount: () => 0,
 		getGrid: () => ({ periodSamples: 24000, phaseSamples: 0, confidence, bpm: gridBpm }),
 		fallback
