@@ -33,6 +33,9 @@ const LOOP_CORR_FLOOR = 0.25;    // weaker loop evidence → no v2 grid
 const FUND_RATIO = 0.95;         // corr(L/k) this close → L/k is the
                                  // fundamental (argmax often lands on a
                                  // 2× or 3× multiple by edge effects)
+const SHARPNESS_MIN = 0.15;      // corr must drop this far (relative) just
+                                 // off-peak; drones/tones correlate with
+                                 // themselves at every lag and get no grid
 const SUPPORT_MIN = 0.9;         // every beat phase needs this much support
 const SUPPORT_WINDOW = 0.06;     // ± fraction of beat spacing
 const SIG_FRACTION = 0.6;        // fold peaks above this of the max must
@@ -74,7 +77,8 @@ function fft(re, im) {
 
 /// Normalized autocorrelation over [lagMin, lagMax] via FFT.
 /// Returns Float64Array indexed by lag (values in [-1, 1]).
-function normalizedAutocorr(samples, lagMin, lagMax) {
+/// Exported for diagnostics.
+export function normalizedAutocorr(samples, lagMin, lagMax) {
 	const n = samples.length;
 	const size = 1 << Math.ceil(Math.log2(n + lagMax + 1));
 	const re = new Float64Array(size);
@@ -129,6 +133,16 @@ export function findLoopPeriod(samples, sampleRate) {
 				break;
 			}
 		}
+	}
+	// Sharpness: a real loop has a peak — corr drops just off-period. A
+	// flat profile (drones, sustained tones) correlates with itself at
+	// every lag and must not become a grid.
+	const dipLo = Math.round(peak * 1.02);
+	const dipHi = Math.min(lagMax, Math.round(peak * 1.25));
+	if(dipLo <= dipHi) {
+		let dip = Infinity;
+		for(let lag = dipLo; lag <= dipHi; lag++) dip = Math.min(dip, corr[lag]);
+		if(corr[peak] - dip < SHARPNESS_MIN * corr[peak]) return null;
 	}
 	return { samples: peak, corr: corr[peak] };
 }
