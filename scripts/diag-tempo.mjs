@@ -17,7 +17,9 @@ const SECONDS = 30;
 const FFT_SIZE = 1024;
 const { stdout } = process;
 
-const NAMES = ['%ral', '347 BEATSTEP INC.', 'polytropon (astral mix)'];
+const NAMES = process.argv.slice(2).length
+	? process.argv.slice(2)
+	: ['%ral', '347 BEATSTEP INC.', 'polytropon (astral mix)'];
 
 function renderTrack(code, mode, sr) {
 	let fn;

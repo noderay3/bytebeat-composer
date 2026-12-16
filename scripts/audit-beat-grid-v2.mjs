@@ -118,6 +118,27 @@ test('v2: beat phase lands on the first onset', () => {
 	ok(phase < 1200, `phase near 0, got ${ phase.toFixed(0) }`);
 });
 
+test('v2: evolving track — no exact loop, folds on the envelope period', () => {
+	const buf = new Float32Array(N);
+	// Hits every 1.25 s (48 BPM); each hit's chirp differs (different start
+	// frequency) so the waveform never repeats exactly and the envelope
+	// carries the rhythm.
+	for(let hit = 0; hit * 1.25 < SECONDS; hit++) {
+		const at = Math.round(hit * 1.25 * SR);
+		const f0 = 120 + 120 * Math.sin(hit * 1.7);
+		for(let i = 0; i < 30000 && at + i < buf.length; i++) {
+			const f = f0 + 120 * i / 30000;
+			buf[at + i] += 0.8 * Math.min(1, i / 50)
+				* Math.sin(2 * Math.PI * f * i / SR) * Math.exp(-i / 7500);
+		}
+	}
+	const g = computeBeatGridV2(buf, SR);
+	ok(g !== null, 'got a grid');
+	if(!g) return;
+	ok(g.basis === 'envelope', `basis envelope, got ${ g.basis }`);
+	ok(Math.abs(g.bpm - 48) < 2, `bpm ≈ 48, got ${ g.bpm.toFixed(1) }`);
+});
+
 test('v2: noise → null', () => {
 	const rand = prng(7);
 	const buf = new Float32Array(N);

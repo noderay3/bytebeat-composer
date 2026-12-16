@@ -16,8 +16,10 @@ const BPM_MIN = 40;
 const BPM_MAX = 220;
 const DETREND_WINDOW_S = 0.5;    // moving-average detrend window
 const CONFIDENCE_FLOOR = 0.15;    // below this: no rhythm found
-const HALVE_RATIO = 0.9;    // ÷2 candidate must be this close to keep halving
-const MAX_RENDER_SAMPLES = 3e6;
+
+/// ÷2 candidate must be this close to keep halving (shared with v2's
+/// envelope-basis period search).
+export const HALVE_RATIO = 0.9;const MAX_RENDER_SAMPLES = 3e6;
 
 /// Rectified-difference onset envelope, decimated to ~envRate Hz and
 /// detrended by moving-average subtraction. detrendWindowS should stay

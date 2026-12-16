@@ -22,14 +22,16 @@
 // Sample convention: input samples are floats in [-1, 1]; -1 is the old
 // render() NaN marker and counts as silence (engine v2 semantics).
 
-import { computeOnsetEnvelope } from './beat-grid.mjs';
+import { computeOnsetEnvelope, HALVE_RATIO } from './beat-grid.mjs';
 
 const ENV_RATE = 250;            // envelope bins per second
 const BPM_MIN = 40;
 const BPM_MAX = 220;
 const LOOP_MIN_S = 0.3;          // loop-length search range
 const LOOP_MAX_S = 6.0;
-const LOOP_CORR_FLOOR = 0.25;    // weaker loop evidence → no v2 grid
+const LOOP_CORR_FLOOR = 0.5;     // weaker loop evidence → fold on the
+                                 // envelope-autocorr period instead
+const ENV_CORR_FLOOR = 0.15;     // envelope-basis confidence floor (v1's)
 const FUND_RATIO = 0.95;         // corr(L/k) this close → L/k is the
                                  // fundamental (argmax often lands on a
                                  // 2× or 3× multiple by edge effects)
@@ -38,6 +40,10 @@ const SHARPNESS_MIN = 0.15;      // corr must drop this far (relative) just
                                  // themselves at every lag and get no grid
 const SUPPORT_MIN = 0.9;         // every beat phase needs this much support
 const SUPPORT_WINDOW = 0.06;     // ± fraction of beat spacing
+const TIE = 0.95;                // fallback: finest grid whose support is
+                                 // this close to the best (smeared folds
+                                 // never capture; near-tied supports mean
+                                 // the offbeats are real — prefer finer)
 const SIG_FRACTION = 0.6;        // fold peaks above this of the max must
                                  // be captured by the beat grid
 const PEAK_SEP_BINS = 32;        // min peak separation, in fractions of B
@@ -147,14 +153,42 @@ export function findLoopPeriod(samples, sampleRate) {
 	return { samples: peak, corr: corr[peak] };
 }
 
-/// Beat-level grid: { bpm, periodSamples, phaseSamples, confidence,
-/// beatsPerLoop, loopSamples, loopCorr, support } or null when no
-/// trustworthy loop exists (silence, aperiodic noise).
-export function computeBeatGridV2(samples, sampleRate) {
-	const loop = findLoopPeriod(samples, sampleRate);
-	if(!loop || loop.corr < LOOP_CORR_FLOOR) return null;
-	const L = loop.samples;
+/// Envelope-autocorr period (v1's tempo estimate) — the fold basis for
+/// EVOLVING tracks whose waveform never repeats exactly. Returns
+/// { bins, corr } or null. ÷2 halving as in v1.
+export function findEnvelopePeriod(envelope, envRate) {
+	const n = envelope.length;
+	const lagMin = Math.max(2, Math.round(envRate * 60 / BPM_MAX));
+	const lagMax = Math.min((n >> 1) - 1, Math.round(envRate * 60 / BPM_MIN));
+	if(n < lagMax * 2) return null;
+	let energy = 0;
+	for(let i = 0; i < n; i++) energy += envelope[i] * envelope[i];
+	if(energy <= 0) return null;
+	const corr = new Float64Array(lagMax + 1);
+	for(let lag = lagMin; lag <= lagMax; lag++) {
+		let r = 0, e0 = 0, e1 = 0;
+		for(let i = 0; i + lag < n; i++) {
+			r += envelope[i] * envelope[i + lag];
+			e0 += envelope[i] * envelope[i];
+			e1 += envelope[i + lag] * envelope[i + lag];
+		}
+		corr[lag] = r / Math.sqrt(e0 * e1 || 1);
+	}
+	let peak = lagMin;
+	for(let lag = lagMin + 1; lag <= lagMax; lag++) {
+		if(corr[lag] > corr[peak]) peak = lag;
+	}
+	if(corr[peak] <= ENV_CORR_FLOOR) return null;
+	while(peak / 2 >= lagMin && corr[Math.round(peak / 2)] >= HALVE_RATIO * corr[peak]) {
+		peak = Math.round(peak / 2);
+	}
+	return { bins: peak, corr: corr[peak] };
+}
 
+/// Beat-level grid: { bpm, periodSamples, phaseSamples, confidence,
+/// beatsPerLoop, loopSamples, loopCorr, basis, support } or null when no
+/// rhythm is found (silence, aperiodic noise).
+export function computeBeatGridV2(samples, sampleRate) {
 	const { envelope, envRate } = computeOnsetEnvelope(samples, sampleRate, {
 		envRate: ENV_RATE,
 		detrendWindowS: DETREND_WINDOW_S
@@ -164,9 +198,23 @@ export function computeBeatGridV2(samples, sampleRate) {
 	for(let i = 0; i < n; i++) energy += envelope[i] * envelope[i];
 	if(energy <= 0) return null;
 
+	// Fold basis: the sample-exact waveform loop when the track has one;
+	// otherwise (evolving track) the envelope-autocorr period. Both are
+	// expressed in track samples (the envelope period is fractional there,
+	// which the exact-phase fold handles).
+	const binSamples = sampleRate / envRate;
+	let loop = findLoopPeriod(samples, sampleRate);
+	let basis = 'wave';
+	if(!loop || loop.corr < LOOP_CORR_FLOOR) {
+		const envPeriod = findEnvelopePeriod(envelope, envRate);
+		if(!envPeriod) return null;
+		loop = { samples: envPeriod.bins * binSamples, corr: envPeriod.corr };
+		basis = 'envelope';
+	}
+	const L = loop.samples;
+
 	// Fold the positive onset envelope modulo the loop. Bin i covers track
 	// samples [i*binSamples, (i+1)*binSamples) — exact phase, no drift.
-	const binSamples = sampleRate / envRate;
 	const B = Math.max(8, Math.round(L / binSamples));
 	const fold = new Float64Array(B);
 	for(let i = 0; i < n; i++) {
@@ -219,10 +267,12 @@ export function computeBeatGridV2(samples, sampleRate) {
 	// AND every significant fold peak sits on a beat phase (the grid must
 	// explain the strong onsets — kills n=1 when a second real beat
 	// exists, and polyrhythm mis-grids like 16 over a 12-grid). Largest
-	// valid n wins; otherwise the best-supported n.
+	// valid n wins. When capture fails everywhere (smeared fold on a
+	// weak-loop track), fall back to the finest grid whose support ties
+	// the best within TIE.
 	const loopBpm = 60 * sampleRate / L;
 	const support = {};
-	let valid = 0; let fallback = 0; let bestSup = 0;
+	let valid = 0; let bestSup = 0;
 	for(const nSeg of BEAT_NS) {
 		const beatBpm = nSeg * loopBpm;
 		if(beatBpm < BPM_MIN || beatBpm > BPM_MAX) continue;
@@ -236,7 +286,7 @@ export function computeBeatGridV2(samples, sampleRate) {
 			minSup = Math.min(minSup, sup / (2 * tol + 1) / meanFold);
 		}
 		support[nSeg] = minSup;
-		if(minSup > bestSup) { bestSup = minSup; fallback = nSeg; }
+		if(minSup > bestSup) bestSup = minSup;
 		// Capture: every significant peak within tol of a beat phase.
 		let captures = true;
 		for(const p of peaks) {
@@ -253,6 +303,14 @@ export function computeBeatGridV2(samples, sampleRate) {
 		// BEAT_NS ascends, so the last valid n is the largest.
 		if(captures && minSup >= SUPPORT_MIN) valid = nSeg;
 	}
+	let fallback = 0;
+	if(!valid && bestSup >= SUPPORT_MIN) {
+		for(const nSeg of BEAT_NS) {
+			const beatBpm = nSeg * loopBpm;
+			if(beatBpm < BPM_MIN || beatBpm > BPM_MAX) continue;
+			if(support[nSeg] >= TIE * bestSup) fallback = nSeg;
+		}
+	}
 	const chosen = valid || fallback;
 	if(!chosen) return null;
 
@@ -264,7 +322,8 @@ export function computeBeatGridV2(samples, sampleRate) {
 		confidence: loop.corr * Math.min(1, support[chosen] || 1),
 		beatsPerLoop: chosen,
 		loopSamples: L,
-		loopCorr: loop.corr,
+		loopCorr: +loop.corr.toFixed(3),
+		basis,
 		support
 	};
 }
