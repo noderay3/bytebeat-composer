@@ -16,12 +16,17 @@ const BPM_MIN = 40;
 const BPM_MAX = 220;
 const DETREND_WINDOW_S = 0.5;    // moving-average detrend window
 const CONFIDENCE_FLOOR = 0.15;    // below this: no rhythm found
-const HALVE_RATIO = 0.9;    // ÷2 candidate must be this close to keep halving
-const MAX_RENDER_SAMPLES = 3e6;
+
+/// ÷2 candidate must be this close to keep halving (shared with v2's
+/// envelope-basis period search).
+export const HALVE_RATIO = 0.9;const MAX_RENDER_SAMPLES = 3e6;
 
 /// Rectified-difference onset envelope, decimated to ~envRate Hz and
-/// detrended by moving-average subtraction.
-export function computeOnsetEnvelope(samples, sampleRate, { envRate = ENV_RATE } = {}) {
+/// detrended by moving-average subtraction. detrendWindowS should stay
+/// well under half the beat spacing (0.27 s at 220 BPM) — a longer window
+/// lets a loud neighboring beat raise the baseline and erase a weaker
+/// beat's onset entirely.
+export function computeOnsetEnvelope(samples, sampleRate, { envRate = ENV_RATE, detrendWindowS = DETREND_WINDOW_S } = {}) {
 	const binSize = sampleRate / envRate;
 	const binCount = Math.max(0, Math.floor(samples.length / binSize));
 	// Rectified first differences computed globally, then binned — a per-bin
@@ -34,7 +39,7 @@ export function computeOnsetEnvelope(samples, sampleRate, { envRate = ENV_RATE }
 		raw[b] += Math.abs(samples[i] - samples[i - 1]);
 	}
 	// Detrend: subtract a moving average (prefix sums).
-	const w = Math.max(1, Math.round(DETREND_WINDOW_S * envRate));
+	const w = Math.max(1, Math.round(detrendWindowS * envRate));
 	const prefix = new Float64Array(binCount + 1);
 	for(let b = 0; b < binCount; b++) prefix[b + 1] = prefix[b] + raw[b];
 	const envelope = new Float32Array(binCount);
