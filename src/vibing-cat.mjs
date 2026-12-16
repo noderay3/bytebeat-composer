@@ -59,8 +59,8 @@ export class VibingCat {
 		this.button = null;
 		this.toast = null;
 		this.enabled = false;
-		this.det = 'pulse';
-		this.engine = 'v1';
+		this.det = 'bytebeat';
+		this.engine = 'v3';
 
 		this.audioContext = null;
 		this.audioNode = null;
