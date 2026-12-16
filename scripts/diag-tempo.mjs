@@ -9,7 +9,7 @@ import { loadAllTracks } from '../src/analysis/corpus.mjs';
 import { compileFormula, snapshotGlobals, cleanupGlobals } from '../src/analysis/eval.mjs';
 import { blackmanWindow, spectrumDb } from '../src/analysis/fft.mjs';
 import { PulseDetector } from '../src/dance/pulse-detector.mjs';
-import { pickTempoScale } from '../src/dance/bytebeat-detector.mjs';
+import { pickTempoScale } from '../src/dance/grid-detector.mjs';
 
 const RATE = 48000;
 const FPS = 60;

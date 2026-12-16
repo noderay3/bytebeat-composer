@@ -18,7 +18,7 @@
 import { BeatDetector } from './dance/beat-detector.mjs';
 import { HybridDetector } from './dance/hybrid-detector.mjs';
 import { PulseDetector } from './dance/pulse-detector.mjs';
-import { BytebeatDetector } from './dance/bytebeat-detector.mjs';
+import { GridDetector } from './dance/grid-detector.mjs';
 import { DanceEngineV1 } from './dance/engine-v1.mjs';
 import { DanceEngineV2 } from './dance/engine-v2.mjs';
 import { DanceEngineV3 } from './dance/engine-v3.mjs';
@@ -45,11 +45,13 @@ const PULSE_PARAMS = [
 ];
 
 // Long-press toggles between the two detectors worth a gesture: pulse
-// (general spectral detector) and bytebeat (sample-clock phase-lock to
-// the track's grid). Hybrid/spectral remain in the code — hybrid is the
-// bytebeat detector's internal fallback, spectral stays in cat-lab.
-const DETECTORS = ['pulse', 'bytebeat'];
-const DETECTOR_LABEL = { pulse: 'Pulse detector', bytebeat: 'Bytebeat detector' };
+// (hears the beat as it arrives) and grid (phase-locks to the track's
+// pre-computed beat map). Hybrid/spectral remain in the code — hybrid is
+// the grid detector's internal fallback, spectral stays in cat-lab.
+const DETECTORS = ['pulse', 'grid'];
+const DETECTOR_LABEL = { pulse: 'Pulse detector', grid: 'Grid detector' };
+// Pre-rename value of the grid detector — migrated on init.
+const LEGACY_DET = 'bytebeat';
 const ENGINES = ['v1', 'v2', 'v3'];
 
 export class VibingCat {
@@ -59,7 +61,7 @@ export class VibingCat {
 		this.button = null;
 		this.toast = null;
 		this.enabled = false;
-		this.det = 'bytebeat';
+		this.det = 'grid';
 		this.engine = 'v3';
 
 		this.audioContext = null;
@@ -70,12 +72,12 @@ export class VibingCat {
 		this._spectralDet = null;
 		this._hybridDet = null;
 		this._pulseDet = null;
-		this._byteDet = null;
+		this._gridDet = null;
 		this._engV1 = null;
 		this._engV2 = null;
 		this._engV3 = null;
 
-		// Sample clock + grid provider for the Bytebeat combos.
+		// Sample clock + grid provider for the grid detector's phase-lock.
 		this._byteSample = 0;
 		this._gridProvider = null;
 
@@ -109,7 +111,11 @@ export class VibingCat {
 		try {
 			this.enabled = localStorage.getItem(STORAGE_ENABLED) === '1';
 			const storedDet = localStorage.getItem(STORAGE_DET);
-			if(DETECTORS.includes(storedDet)) this.det = storedDet;
+			if(storedDet === LEGACY_DET) {
+				// old name of the grid detector — migrate in place
+				this.det = 'grid';
+				localStorage.setItem(STORAGE_DET, 'grid');
+			} else if(DETECTORS.includes(storedDet)) this.det = storedDet;
 			const storedEng = localStorage.getItem(STORAGE_ENGINE);
 			if(ENGINES.includes(storedEng)) this.engine = storedEng;
 			// retired key generations (combo cycle, pre-toggle era)
@@ -125,7 +131,7 @@ export class VibingCat {
 	attachAudio(audioContext, audioNode) {
 		this.audioContext = audioContext;
 		this.audioNode = audioNode;
-		// Track the worklet's sample clock — the Bytebeat combos phase-lock
+		// Track the worklet's sample clock — the grid detector phase-locks
 		// to it (posts every 128-sample quantum).
 		if(audioNode && audioNode.port) {
 			audioNode.port.addEventListener('message', e => {
@@ -158,7 +164,7 @@ export class VibingCat {
 	}
 
 	toggleDetector() {
-		this.det = this.det === 'pulse' ? 'bytebeat' : 'pulse';
+		this.det = this.det === 'pulse' ? 'grid' : 'pulse';
 		try { localStorage.setItem(STORAGE_DET, this.det); }
 		catch(_) {}
 		console.log('[cat] detector →', this.det);
@@ -218,7 +224,7 @@ export class VibingCat {
 		this._hybridDet = new HybridDetector(sr);
 		this._pulseDet = new PulseDetector(sr);
 		this._applyPulseSettings(this._pulseDet);
-		this._byteDet = new BytebeatDetector(sr, {
+		this._gridDet = new GridDetector(sr, {
 			getSampleCount: () => this._byteSample,
 			getGrid: () => this._gridProvider ? this._gridProvider() : null,
 			fallback: this._hybridDet
@@ -255,7 +261,7 @@ export class VibingCat {
 	}
 
 	_currentDetector() {
-		return this.det === 'pulse' ? this._pulseDet : this._byteDet;
+		return this.det === 'pulse' ? this._pulseDet : this._gridDet;
 	}
 
 	_currentEngine() {
@@ -279,13 +285,13 @@ export class VibingCat {
 		if(this._analyser && this._spectralDet) {
 			const det = this._currentDetector();
 			const eng = this._currentEngine();
-			// Pulse always runs: it feeds the bytebeat detector's tempo
-			// hint (octave match) even when bytebeat is the active det.
+			// Pulse always runs: it feeds the grid detector's tempo
+			// hint (octave match) even when grid is the active det.
 			this._pulseDet.update(this._analyser, dt, now);
 			if(det !== this._pulseDet) det.update(this._analyser, dt, now);
-			if(det === this._byteDet && this._pulseDet.beatPredictionConfidence >= 0.5
+			if(det === this._gridDet && this._pulseDet.beatPredictionConfidence >= 0.5
 					&& this._pulseDet.estimatedBPM > 0) {
-				this._byteDet.setTempoHint(this._pulseDet.estimatedBPM, now);
+				this._gridDet.setTempoHint(this._pulseDet.estimatedBPM, now);
 			}
 			eng.tick(dt, det, now);
 			this._drawFrame(eng.displayedFrame | 0, eng.currentScale || 1);

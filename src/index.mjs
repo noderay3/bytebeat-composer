@@ -1169,7 +1169,7 @@ globalThis.bytebeat = new class {
 		const sr = (track && track.sampleRate) || 8000;
 		return computePlayMs(getAnalysis(track), this.radioSettings, sr);
 	}
-	/// Vibing cat — beat grid for the Bytebeat combos: the corpus grid when
+	/// Vibing cat — beat grid for the grid detector: the corpus grid when
 	/// the analysis has one, otherwise a one-shot background compute cached
 	/// by track hash (at most one compute per track per session).
 	_catGridProvider() {

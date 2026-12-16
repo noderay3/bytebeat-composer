@@ -2,7 +2,7 @@
 // Audit the beat-grid module: synthetic bytebeats with known rhythmic
 // structure must yield exact period/phase recovery; silence, NaN code and
 // aperiodic noise must yield null (no rhythm found). Also audits the
-// BytebeatDetector's sample-clock phase-locking and fallback delegation.
+// GridDetector's sample-clock phase-locking and fallback delegation.
 //
 // Usage: node scripts/audit-beat-grid.mjs
 // Exit 0 on all-pass, 1 if any assertion fails.
@@ -12,7 +12,7 @@ import { dirname, resolve } from 'path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const GRID_PATH = resolve(__dirname, '../src/dance/beat-grid.mjs');
-const DETECTOR_PATH = resolve(__dirname, '../src/dance/bytebeat-detector.mjs');
+const DETECTOR_PATH = resolve(__dirname, '../src/dance/grid-detector.mjs');
 const SPECTRAL_PATH = resolve(__dirname, '../src/dance/beat-detector.mjs');
 
 const queue = [];
@@ -132,9 +132,9 @@ test('computeBeatGridFromSamples matches computeBeatGrid', async () => {
 	near(g1.periodSamples, g2.periodSamples, 1, 'period mismatch');
 });
 
-// --- BytebeatDetector ------------------------------------------------
+// --- GridDetector ------------------------------------------------
 
-const { BytebeatDetector } = await import(DETECTOR_PATH);
+const { GridDetector } = await import(DETECTOR_PATH);
 
 function stubAnalyser() {
 	return {
@@ -165,7 +165,7 @@ function makeDetector(grid, clock) {
 			this.updated = (this.updated || 0) + 1;
 		}
 	};
-	const det = new BytebeatDetector(8000, {
+	const det = new GridDetector(8000, {
 		getSampleCount: () => clock.sample,
 		getGrid: () => grid,
 		fallback
@@ -241,7 +241,7 @@ test('detector: grid provider computes once across instances', async () => {
 		return cache.get(hash);
 	};
 	const clock = { sample: 0 };
-	const mk = () => new BytebeatDetector(8000, {
+	const mk = () => new GridDetector(8000, {
 		getSampleCount: () => clock.sample,
 		getGrid: () => provider('hash1'),
 		fallback: {

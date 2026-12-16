@@ -1,13 +1,13 @@
-// BytebeatDetector — sample-clock phase-lock to a known beat grid.
+// GridDetector — sample-clock phase-lock to a known beat grid.
 //
-// Bytebeat is deterministic: when the track's beat grid is known (from the
-// analysis corpus or computed on demand), beats are read off the app's
-// sample counter instead of inferred from spectra — perfect sync, no drift,
-// works indefinitely. Band energies still come from the analyser so the
+// When the track's beat grid is known (from the analysis corpus or
+// computed on demand), beats are read off the app's sample counter
+// instead of inferred from spectra — perfect sync, no drift, works
+// indefinitely. Band energies still come from the analyser so the
 // dance engines keep their dynamics inputs.
 //
-// When no trusted grid exists (absent or confidence below the floor), every
-// output delegates to a fallback detector (the combo's legacy detector),
+// When no trusted grid exists (absent or confidence below the floor),
+// every output delegates to a fallback detector (the hybrid detector),
 // which this detector keeps updated itself.
 //
 // Same duck-typed surface as the other detectors:
@@ -53,7 +53,7 @@ export function pickTempoScale(gridBPM, hintBPM, prevScale) {
 	return gridBPM < TEMPO_FALLBACK_MAX_BPM ? 2 : 1;
 }
 
-export class BytebeatDetector {
+export class GridDetector {
 	constructor(sampleRate, { getSampleCount, getGrid, fallback }) {
 		this.sampleRate = sampleRate;
 		this._getSampleCount = getSampleCount;
